@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Замовлення пального — дашборд</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root {
+color-scheme: light;
+--bg: #f5f5f3; --surface: #ffffff; --line: #e6e6e3; --grid: #ececea;
+--text: #191919; --text-2: #666666; --accent: #191919;
+--s1: #257de0; --s2: #f47230; --good: #008a17; --bad: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+:root:where(:not([data-theme="light"])) {
+color-scheme: dark;
+--bg: #111111; --surface: #191919; --line: #2c2c2c; --grid: #262626;
+--text: #efefef; --text-2: #9c9c9c; --accent: #efefef;
+--s1: #338ced; --s2: #e76624; --good: #0aac23; --bad: #eb6263;
+}
+}
+:root[data-theme="dark"] {
+color-scheme: dark;
+--bg: #111111; --surface: #191919; --line: #2c2c2c; --grid: #262626;
+--text: #efefef; --text-2: #9c9c9c; --accent: #efefef;
+--s1: #338ced; --s2: #e76624; --good: #0aac23; --bad: #eb6263;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.muted { color: var(--text-2); }
+.spacer { flex: 1; }
+button, select, input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--text-2); }
+button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); }
+.filters select, .filters input { min-width: 140px; color: var(--text); }
+.grid { display: grid; gap: 12px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.kpi .v { font-size: 23px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12px; color: var(--text-2); }
+.kpi .n { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.two { grid-template-columns: 1.6fr 1fr; margin-bottom: 14px; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+.card h2 { font-size: 14px; margin: 0 0 2px; font-weight: 650; }
+.card .sub { font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.head { display: flex; align-items: start; gap: 8px; }
+.head .spacer { flex: 1; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { fill: var(--text-2); font-size: 11px; font-family: inherit; }
+.tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.14); z-index: 10; display: none; }
+.tip b { color: var(--text); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child, #storeTable th:nth-child(2) { text-align: left; white-space: normal; }
+th { font-size: 12px; font-weight: 600; color: var(--text-2); cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+.scroll { max-height: 420px; overflow: auto; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.empty { padding: 28px; text-align: center; color: var(--text-2); }
+.err { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); border: 1px solid var(--bad); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); padding: 18px; width: min(460px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+dialog label { display: grid; gap: 3px; margin: 10px 0; font-size: 12px; color: var(--text-2); }
+dialog input { width: 100%; }
+.row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.tgl { font-size: 12px; padding: 3px 8px; }
+.bars-h { display: grid; gap: 8px; }
+.bh { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 12px; }
+.bh .t { background: var(--grid); border-radius: 4px; height: 12px; overflow: hidden; }
+.bh .t i { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
+.bh span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>⛽ Замовлення пального</h1>
+<span class="muted" id="upd"></span>
+<span class="spacer"></span>
+<button id="btnDemo" class="tgl">Демо-дані</button>
+<button id="btnSet" class="tgl">⚙ Підключення</button>
+</header>
+<div id="error"></div>
+<div class="filters">
+<label>З <input type="date" id="fFrom"></label>
+<label>По <input type="date" id="fTo"></label>
+<label>Область <select id="fRegion"><option value="">Усі</option></select></label>
+<label>Підрядник <select id="fContr"><option value="">Усі</option></select></label>
+<label>Магазин <select id="fStore"><option value="">Усі</option></select></label>
+<button id="btnMonth" class="tgl">Цей місяць</button>
+<button id="btnPrev" class="tgl">Минулий місяць</button>
+<button id="btnGo" class="primary">Оновити</button>
+</div>
+<div class="grid kpis" id="kpis"></div>
+<div class="grid two">
+<div class="card">
+<div class="head"><div><h2>Замовлено проти доставлено</h2><div class="sub" id="daySub"></div></div><span class="spacer"></span><button class="tgl" id="tglDay">Таблиця</button></div>
+<div class="legend"><span><i style="background:var(--s1)"></i>Замовлено, л</span><span><i style="background:var(--s2)"></i>Доставлено, л</span></div>
+<div id="dayChart"></div>
+</div>
+<div class="card">
+<h2>Відмови за причинами</h2><div class="sub">Кількість замовлень зі статусом «Відхилено»</div>
+<div id="declines"></div>
+</div>
+</div>
+<div class="card" style="margin-bottom:14px">
+<div class="head"><div><h2>Літри за магазинами по місяцях</h2><div class="sub">Доставлено за датою доставки · до 100 магазинів, найбільші зверху</div></div><span class="spacer"></span><input id="storeSearch" placeholder="Пошук магазину…" style="min-width:200px"></div>
+<div class="scroll"><table id="storeTable"></table></div>
+</div>
+<div class="card">
+<h2>Підрядники: баланс пального</h2><div class="sub">Куплено з картки мінус доставлено магазинам за період</div>
+<div class="scroll"><table id="contrTable"></table></div>
+</div>
+<p class="muted" style="margin-top:14px">Виконано — «Доставлено» + «Прийнято» від усіх замовлень без «Скасовано». Час реакції — від створення замовлення до відповіді підрядника.</p>
+</div>
+<div class="tip" id="tip"></div>
+<dialog id="dlg">
+<h2 style="margin:0 0 4px">Підключення до таблиці</h2>
+<div class="muted">Адреса веб-застосунку Apps Script (закінчується на /exec) і ключ із аркуша «Налаштування» (dashboard_token). Зберігається лише в цьому браузері.</div>
+<label>URL веб-застосунку<input id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+<label>Ключ доступу<input id="cfgTok" type="password" autocomplete="off"></label>
+<div class="row"><button id="cfgCancel">Скасувати</button><button class="primary" id="cfgSave">Зберегти</button></div>
+</dialog>
+<script>
+const $ = s => document.querySelector(s);
+const nf = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 1 });
+const fmt = n => n === null || n === undefined ? '—' : nf.format(Math.round(n));
+const MONTHS = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let DATA = null, demo = false, dayTable = false, storeSort = { k: 'total', d: -1 };
+const cfg = () => {
+let c = {};
+try { c = JSON.parse(localStorage.getItem('fuelDash') || '{}'); } catch (e) { }
+const u = new URLSearchParams(location.search).get('u');   // кнопка в боті: …/index.html?u=<адреса /exec>
+if (u) c = Object.assign({}, c, { url: u });
+return c;
+};
+if (window.Telegram && Telegram.WebApp) { try { Telegram.WebApp.ready(); Telegram.WebApp.expand(); } catch (e) { } }
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function setPeriod(from, to) { $('#fFrom').value = from; $('#fTo').value = to; }
+function monthRange(offset) { const n = new Date(); const a = new Date(n.getFullYear(), n.getMonth() + offset, 1), b = new Date(n.getFullYear(), n.getMonth() + offset + 1, 0); return [ymd(a), ymd(offset ? b : n)]; }
+// ---------- Дані ----------
+async function load() {
+$('#error').innerHTML = '';
+if (demo) { DATA = makeDemo(); return render(); }
+const c = cfg();
+const tgData = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || '';
+const params = { from: $('#fFrom').value, to: $('#fTo').value, region: $('#fRegion').value, contractor: $('#fContr').value, store: $('#fStore').value };
+// Усередині Telegram (кнопка в боті офісу): вхід за Telegram ID, ключ не потрібен
+const viaTg = !!tgData && !!c.url;
+if (!c.url || (!tgData && !c.token)) { $('#error').innerHTML = '<div class="err">' + (tgData ? 'Вкажіть адресу застосунку («⚙ Підключення»).' : 'Підключіть таблицю («⚙ Підключення») або перегляньте «Демо-дані».') + '</div>'; DATA = null; return render(); }
+$('#btnGo').textContent = 'Завантаження…';
+try {
+let j;
+if (viaTg) {
+const r = await fetch(c.url + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ bot: 'store', action: 'stats', initData: tgData, params }) });
+j = await r.json();
+if (j.error) throw new Error(j.message || j.error);
+} else {
+const q = new URLSearchParams(Object.assign({ action: 'stats', token: c.token }, params));
+const r = await fetch(c.url + '?' + q.toString());
+j = await r.json();
+if (j.error) throw new Error(j.error);
+}
+DATA = j;
+} catch (e) {
+$('#error').innerHTML = '<div class="err">Не вдалося завантажити дані: ' + esc(e.message) + '</div>';
+DATA = null;
+}
+$('#btnGo').textContent = 'Оновити';
+render();
+}
+function fillOptions(sel, items, keep) {
+const cur = keep ? sel.value : '';
+sel.innerHTML = '<option value="">Усі</option>' + items.map(i => '<option value="' + esc(i.id ?? i) + '">' + esc(i.name ?? i) + '</option>').join('');
+sel.value = cur;
+}
+// ---------- Малювання ----------
+function render() {
+if (!DATA) { $('#kpis').innerHTML = ''; $('#dayChart').innerHTML = '<div class="empty">Немає даних</div>'; $('#declines').innerHTML = ''; $('#storeTable').innerHTML = ''; $('#contrTable').innerHTML = ''; return; }
+const d = DATA, k = d.kpi;
+$('#upd').textContent = 'оновлено ' + d.generated;
+fillOptions($('#fRegion'), d.options.regions, true);
+fillOptions($('#fContr'), d.options.contractors, true);
+fillOptions($('#fStore'), d.options.stores, true);
+const tiles = [
+['Замовлено', fmt(k.orderedL) + ' л', k.orders + ' замовлень'],
+['Доставлено', fmt(k.deliveredL) + ' л', 'різниця ' + fmt(k.diffL) + ' л (' + nf1.format(k.diffPct) + '%)'],
+['Частка виконаних', nf1.format(k.completionPct) + '%', 'термінових ' + nf1.format(k.urgentPct) + '%'],
+['Розбіжності', fmt(k.discCount), fmt(k.discL) + ' л різниці'],
+['Час реакції підрядника', k.avgReactionMin === null ? '—' : fmtMin(k.avgReactionMin), 'від створення до відповіді'],
+['Куплено з картки', fmt(k.boughtL) + ' л', fmt(k.boughtSum) + ' грн · ' + (k.avgPrice ? nf1.format(k.avgPrice) + ' грн/л' : '—')],
+['Баланс пального', (k.balanceL > 0 ? '+' : '') + fmt(k.balanceL) + ' л', 'куплено − доставлено'],
+['Вартість доставленого', k.valueUah === null ? '—' : fmt(k.valueUah) + ' грн', 'літри × середня ціна картки']
+];
+$('#kpis').innerHTML = tiles.map(t => '<div class="card kpi"><div class="l">' + t[0] + '</div><div class="v">' + t[1] + '</div><div class="n">' + t[2] + '</div></div>').join('');
+drawDays(d.days);
+drawDeclines(d.declines);
+drawStores();
+drawContractors(d.contractors);
+}
+function fmtMin(m) { return m >= 60 ? nf1.format(m / 60) + ' год' : m + ' хв'; }
+function groupDays(days) {
+if (days.length <= 45) return days.map(x => ({ label: x.date.slice(8) + '.' + x.date.slice(5, 7), ordered: x.ordered, delivered: x.delivered }));
+const by = {};
+days.forEach(x => { const dt = new Date(x.date); const w = new Date(dt); w.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); const k = ymd(w); by[k] = by[k] || { label: k.slice(8) + '.' + k.slice(5, 7), ordered: 0, delivered: 0 }; by[k].ordered += x.ordered; by[k].delivered += x.delivered; });
+return Object.keys(by).sort().map(k => by[k]);
+}
+function niceMax(v) { if (v <= 0) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+function drawDays(days) {
+const g = groupDays(days);
+$('#daySub').textContent = days.length > 45 ? 'Підсумок по тижнях (початок тижня)' : 'По днях доставки';
+const box = $('#dayChart');
+if (!g.length) { box.innerHTML = '<div class="empty">За період замовлень немає</div>'; return; }
+if (dayTable) {
+box.innerHTML = '<div class="scroll"><table><tr><th>Дата</th><th>Замовлено, л</th><th>Доставлено, л</th></tr>' + g.map(x => '<tr><td>' + x.label + '</td><td>' + fmt(x.ordered) + '</td><td>' + fmt(x.delivered) + '</td></tr>').join('') + '</table></div>';
+return;
+}
+const W = 720, H = 260, L = 44, B = 26, T = 8, R = 6;
+const max = niceMax(Math.max.apply(null, g.map(x => Math.max(x.ordered, x.delivered))));
+const pw = W - L - R, ph = H - T - B, cw = pw / g.length;
+const bw = Math.max(3, Math.min(22, cw / 2 - 2));
+const y = v => T + ph - (v / max) * ph;
+let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Замовлено проти доставлено по днях">';
+for (let i = 0; i <= 4; i++) { const v = max * i / 4; s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--grid)"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + fmt(v) + '</text>'; }
+const every = Math.ceil(g.length / 12);
+g.forEach((x, i) => {
+const cx = L + cw * i + cw / 2;
+s += bar(cx - bw - 1, bw, y(x.ordered), T + ph, 'var(--s1)') + bar(cx + 1, bw, y(x.delivered), T + ph, 'var(--s2)');
+if (i % every === 0) s += '<text x="' + cx + '" y="' + (H - 8) + '" text-anchor="middle">' + x.label + '</text>';
+s += '<rect class="hit" data-i="' + i + '" x="' + (L + cw * i) + '" y="' + T + '" width="' + cw + '" height="' + ph + '" fill="transparent"/>';
+});
+s += '</svg>';
+box.innerHTML = s;
+box.querySelectorAll('.hit').forEach(r => {
+r.addEventListener('mousemove', e => tip(e, '<b>' + g[r.dataset.i].label + '</b><br>Замовлено: ' + fmt(g[r.dataset.i].ordered) + ' л<br>Доставлено: ' + fmt(g[r.dataset.i].delivered) + ' л'));
+r.addEventListener('mouseleave', () => $('#tip').style.display = 'none');
+});
+}
+function bar(x, w, y0, base, fill) {
+const h = base - y0; if (h <= 0) return '';
+const r = Math.min(4, w / 2, h);
+return '<path d="M' + x + ' ' + base + 'V' + (y0 + r) + 'Q' + x + ' ' + y0 + ' ' + (x + r) + ' ' + y0 + 'H' + (x + w - r) + 'Q' + (x + w) + ' ' + y0 + ' ' + (x + w) + ' ' + (y0 + r) + 'V' + base + 'Z" fill="' + fill + '"/>';
+}
+function tip(e, html) { const t = $('#tip'); t.innerHTML = html; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 14, innerWidth - 190) + 'px'; t.style.top = (e.clientY + 14) + 'px'; }
+function drawDeclines(list) {
+const box = $('#declines');
+if (!list.length) { box.innerHTML = '<div class="empty">Відмов за період немає 👌</div>'; return; }
+const max = Math.max.apply(null, list.map(x => x.count));
+box.innerHTML = '<div class="bars-h">' + list.map(x => '<div class="bh"><span>' + esc(x.reason) + '</span><span class="t"><i style="width:' + (x.count / max * 100) + '%"></i></span><span>' + x.count + '</span></div>').join('') + '</div>';
+}
+function drawStores() {
+const t = $('#storeTable'), d = DATA, q = $('#storeSearch').value.trim().toLowerCase();
+let rows = d.stores.filter(s => !q || s.name.toLowerCase().includes(q) || s.region.toLowerCase().includes(q));
+if (!rows.length) { t.innerHTML = '<tr><td class="empty">Немає даних</td></tr>'; return; }
+const key = storeSort.k;
+rows = rows.slice().sort((a, b) => key === 'name' ? a.name.localeCompare(b.name) * storeSort.d : ((key === 'total' ? a.total - b.total : (a.byMonth[key] || 0) - (b.byMonth[key] || 0)) * storeSort.d));
+const mh = d.months.map(m => '<th data-k="' + m + '">' + MONTHS[+m.slice(5) - 1] + ' ' + m.slice(2, 4) + '</th>').join('');
+t.innerHTML = '<tr><th data-k="name">Магазин</th><th>Область</th>' + mh + '<th data-k="total">Разом, л</th></tr>' +
+rows.map(s => '<tr><td>' + esc(s.name) + '</td><td style="text-align:left">' + esc(s.region) + '</td>' + d.months.map(m => '<td>' + (s.byMonth[m] ? fmt(s.byMonth[m]) : '') + '</td>').join('') + '<td><b>' + fmt(s.total) + '</b></td></tr>').join('');
+t.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { storeSort = { k: th.dataset.k, d: storeSort.k === th.dataset.k ? -storeSort.d : -1 }; drawStores(); });
+}
+function drawContractors(list) {
+const t = $('#contrTable');
+if (!list.length) { t.innerHTML = '<tr><td class="empty">Даних по картці та доставках немає</td></tr>'; return; }
+t.innerHTML = '<tr><th>Підрядник</th><th>Куплено, л</th><th>Сума, грн</th><th>Ціна, грн/л</th><th>Доставлено, л</th><th>Баланс, л</th></tr>' +
+list.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + fmt(c.bought) + '</td><td>' + fmt(c.sum) + '</td><td>' + (c.avgPrice ? nf1.format(c.avgPrice) : '—') + '</td><td>' + fmt(c.delivered) + '</td><td class="' + (c.balance > 0 ? 'neg' : c.balance < 0 ? 'pos' : '') + '">' + (c.balance > 0 ? '+' : '') + fmt(c.balance) + '</td></tr>').join('');
+}
+// ---------- Демо ----------
+function makeDemo() {
+const days = [], stores = []; const today = new Date();
+for (let i = 20; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); if (d.getDay() === 0) continue; const o = 3000 + Math.round(Math.abs(Math.sin(i * 1.7)) * 4200); days.push({ date: ymd(d), ordered: o, delivered: Math.round(o * (0.9 + Math.abs(Math.cos(i)) * 0.09)) }); }
+const names = ['Полтава, вул. Шевченка 10', 'Кременчук, вул. Миру 5', 'Лубни, вул. Лісна 1', 'Харків, пр. Науки 22', 'Миргород, вул. Гоголя 3', 'Київ, вул. Хрещатик 7', 'Суми, вул. Роменська 12'];
+const m = ymd(today).slice(0, 7), pm = ymd(new Date(today.getFullYear(), today.getMonth() - 1, 15)).slice(0, 7);
+names.forEach((n, i) => { const a = 1800 + i * 430, b = 1500 + i * 380; stores.push({ id: String(i), name: n, region: i % 3 === 0 ? 'Полтавська' : i % 3 === 1 ? 'Харківська' : 'Київська', total: a + b, byMonth: { [pm]: b, [m]: a } }); });
+const od = days.reduce((s, x) => s + x.ordered, 0), dl = days.reduce((s, x) => s + x.delivered, 0);
+return {
+generated: 'демо', period: {}, options: { regions: ['Полтавська', 'Харківська', 'Київська'], stores: stores.map(s => ({ id: s.id, name: s.name })), contractors: [{ id: '1', name: 'Коваль О.П.' }, { id: '2', name: 'ФОП Сидоренко' }] },
+kpi: { orders: 214, orderedL: od, deliveredL: dl, diffL: od - dl, diffPct: Math.round((od - dl) / od * 1000) / 10, completionPct: 93.4, urgentPct: 22.1, discCount: 4, discL: 310, avgReactionMin: 74, boughtL: dl + 640, boughtSum: (dl + 640) * 54.8, avgPrice: 54.8, balanceL: 640, valueUah: Math.round(dl * 54.8) },
+declines: [{ reason: 'Немає транспорту', count: 7 }, { reason: 'Не встигаю сьогодні', count: 5 }, { reason: 'Немає пального', count: 2 }, { reason: 'Інше', count: 1 }],
+months: [pm, m], stores: stores.sort((a, b) => b.total - a.total), days: days,
+contractors: [{ id: '1', name: 'Коваль О.П.', bought: 41000, sum: 2250000, delivered: 40100, balance: 900, avgPrice: 54.9 }, { id: '2', name: 'ФОП Сидоренко', bought: 22100, sum: 1209000, delivered: 22360, balance: -260, avgPrice: 54.7 }]
+};
+}
+// ---------- Події ----------
+$('#btnGo').onclick = load;
+$('#btnMonth').onclick = () => { const r = monthRange(0); setPeriod(r[0], r[1]); load(); };
+$('#btnPrev').onclick = () => { const r = monthRange(-1); setPeriod(r[0], r[1]); load(); };
+$('#btnDemo').onclick = () => { demo = !demo; $('#btnDemo').textContent = demo ? 'Реальні дані' : 'Демо-дані'; load(); };
+$('#tglDay').onclick = () => { dayTable = !dayTable; $('#tglDay').textContent = dayTable ? 'Графік' : 'Таблиця'; if (DATA) drawDays(DATA.days); };
+$('#storeSearch').oninput = () => DATA && drawStores();
+$('#btnSet').onclick = () => { const c = cfg(); $('#cfgUrl').value = c.url || ''; $('#cfgTok').value = c.token || ''; $('#dlg').showModal(); };
+$('#cfgCancel').onclick = () => $('#dlg').close();
+$('#cfgSave').onclick = () => { localStorage.setItem('fuelDash', JSON.stringify({ url: $('#cfgUrl').value.trim(), token: $('#cfgTok').value.trim() })); $('#dlg').close(); demo = false; $('#btnDemo').textContent = 'Демо-дані'; load(); };
+const r0 = monthRange(0); setPeriod(r0[0], r0[1]);
+if (new URLSearchParams(location.search).has('demo')) { demo = true; $('#btnDemo').textContent = 'Реальні дані'; }
+load();
+</script>
+</body>
+</html>
