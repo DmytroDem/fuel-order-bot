@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Замовлення пального — дашборд</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="nav.js"></script>
 <style>
 :root {
 color-scheme: light;
@@ -88,7 +89,9 @@ dialog input { width: 100%; }
 <button id="btnDemo" class="tgl">Демо-дані</button>
 <button id="btnSet" class="tgl">⚙ Підключення</button>
 </header>
+
 <div id="error"></div>
+
 <div class="filters">
 <label>З <input type="date" id="fFrom"></label>
 <label>По <input type="date" id="fTo"></label>
@@ -99,7 +102,9 @@ dialog input { width: 100%; }
 <button id="btnPrev" class="tgl">Минулий місяць</button>
 <button id="btnGo" class="primary">Оновити</button>
 </div>
+
 <div class="grid kpis" id="kpis"></div>
+
 <div class="grid two">
 <div class="card">
 <div class="head"><div><h2>Замовлено проти доставлено</h2><div class="sub" id="daySub"></div></div><span class="spacer"></span><button class="tgl" id="tglDay">Таблиця</button></div>
@@ -111,17 +116,21 @@ dialog input { width: 100%; }
 <div id="declines"></div>
 </div>
 </div>
+
 <div class="card" style="margin-bottom:14px">
 <div class="head"><div><h2>Літри за магазинами по місяцях</h2><div class="sub">Доставлено за датою доставки · до 100 магазинів, найбільші зверху</div></div><span class="spacer"></span><input id="storeSearch" placeholder="Пошук магазину…" style="min-width:200px"></div>
 <div class="scroll"><table id="storeTable"></table></div>
 </div>
+
 <div class="card">
 <h2>Підрядники: баланс пального</h2><div class="sub">Куплено з картки мінус доставлено магазинам за період</div>
 <div class="scroll"><table id="contrTable"></table></div>
 </div>
 <p class="muted" style="margin-top:14px">Виконано — «Доставлено» + «Прийнято» від усіх замовлень без «Скасовано». Час реакції — від створення замовлення до відповіді підрядника.</p>
 </div>
+
 <div class="tip" id="tip"></div>
+
 <dialog id="dlg">
 <h2 style="margin:0 0 4px">Підключення до таблиці</h2>
 <div class="muted">Адреса веб-застосунку Apps Script (закінчується на /exec) і ключ із аркуша «Налаштування» (dashboard_token). Зберігається лише в цьому браузері.</div>
@@ -129,6 +138,7 @@ dialog input { width: 100%; }
 <label>Ключ доступу<input id="cfgTok" type="password" autocomplete="off"></label>
 <div class="row"><button id="cfgCancel">Скасувати</button><button class="primary" id="cfgSave">Зберегти</button></div>
 </dialog>
+
 <script>
 const $ = s => document.querySelector(s);
 const nf = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
@@ -137,6 +147,7 @@ const fmt = n => n === null || n === undefined ? '—' : nf.format(Math.round(n)
 const MONTHS = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let DATA = null, demo = false, dayTable = false, storeSort = { k: 'total', d: -1 };
+
 const cfg = () => {
 let c = {};
 try { c = JSON.parse(localStorage.getItem('fuelDash') || '{}'); } catch (e) { }
@@ -148,10 +159,11 @@ if (window.Telegram && Telegram.WebApp) { try { Telegram.WebApp.ready(); Telegra
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function setPeriod(from, to) { $('#fFrom').value = from; $('#fTo').value = to; }
 function monthRange(offset) { const n = new Date(); const a = new Date(n.getFullYear(), n.getMonth() + offset, 1), b = new Date(n.getFullYear(), n.getMonth() + offset + 1, 0); return [ymd(a), ymd(offset ? b : n)]; }
+
 // ---------- Дані ----------
 async function load() {
 $('#error').innerHTML = '';
-if (demo) { DATA = makeDemo(); return render(); }
+if (demo) { DATA = makeDemo(); if (window.FuelNav) FuelNav.init({ page: 'dash' }); return render(); }
 const c = cfg();
 const tgData = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || '';
 const params = { from: $('#fFrom').value, to: $('#fTo').value, region: $('#fRegion').value, contractor: $('#fContr').value, store: $('#fStore').value };
@@ -172,6 +184,7 @@ j = await r.json();
 if (j.error) throw new Error(j.error);
 }
 DATA = j;
+if (j.super && window.FuelNav) FuelNav.init({ page: 'dash' });   // перемикач сторінок — лише супер-менеджеру
 } catch (e) {
 $('#error').innerHTML = '<div class="err">Не вдалося завантажити дані: ' + esc(e.message) + '</div>';
 DATA = null;
@@ -179,11 +192,13 @@ DATA = null;
 $('#btnGo').textContent = 'Оновити';
 render();
 }
+
 function fillOptions(sel, items, keep) {
 const cur = keep ? sel.value : '';
 sel.innerHTML = '<option value="">Усі</option>' + items.map(i => '<option value="' + esc(i.id ?? i) + '">' + esc(i.name ?? i) + '</option>').join('');
 sel.value = cur;
 }
+
 // ---------- Малювання ----------
 function render() {
 if (!DATA) { $('#kpis').innerHTML = ''; $('#dayChart').innerHTML = '<div class="empty">Немає даних</div>'; $('#declines').innerHTML = ''; $('#storeTable').innerHTML = ''; $('#contrTable').innerHTML = ''; return; }
@@ -192,6 +207,7 @@ $('#upd').textContent = 'оновлено ' + d.generated;
 fillOptions($('#fRegion'), d.options.regions, true);
 fillOptions($('#fContr'), d.options.contractors, true);
 fillOptions($('#fStore'), d.options.stores, true);
+
 const tiles = [
 ['Замовлено', fmt(k.orderedL) + ' л', k.orders + ' замовлень'],
 ['Доставлено', fmt(k.deliveredL) + ' л', 'різниця ' + fmt(k.diffL) + ' л (' + nf1.format(k.diffPct) + '%)'],
@@ -203,12 +219,14 @@ const tiles = [
 ['Вартість доставленого', k.valueUah === null ? '—' : fmt(k.valueUah) + ' грн', 'літри × середня ціна картки']
 ];
 $('#kpis').innerHTML = tiles.map(t => '<div class="card kpi"><div class="l">' + t[0] + '</div><div class="v">' + t[1] + '</div><div class="n">' + t[2] + '</div></div>').join('');
+
 drawDays(d.days);
 drawDeclines(d.declines);
 drawStores();
 drawContractors(d.contractors);
 }
 function fmtMin(m) { return m >= 60 ? nf1.format(m / 60) + ' год' : m + ' хв'; }
+
 function groupDays(days) {
 if (days.length <= 45) return days.map(x => ({ label: x.date.slice(8) + '.' + x.date.slice(5, 7), ordered: x.ordered, delivered: x.delivered }));
 const by = {};
@@ -216,6 +234,7 @@ days.forEach(x => { const dt = new Date(x.date); const w = new Date(dt); w.setDa
 return Object.keys(by).sort().map(k => by[k]);
 }
 function niceMax(v) { if (v <= 0) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+
 function drawDays(days) {
 const g = groupDays(days);
 $('#daySub').textContent = days.length > 45 ? 'Підсумок по тижнях (початок тижня)' : 'По днях доставки';
@@ -252,12 +271,14 @@ const r = Math.min(4, w / 2, h);
 return '<path d="M' + x + ' ' + base + 'V' + (y0 + r) + 'Q' + x + ' ' + y0 + ' ' + (x + r) + ' ' + y0 + 'H' + (x + w - r) + 'Q' + (x + w) + ' ' + y0 + ' ' + (x + w) + ' ' + (y0 + r) + 'V' + base + 'Z" fill="' + fill + '"/>';
 }
 function tip(e, html) { const t = $('#tip'); t.innerHTML = html; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 14, innerWidth - 190) + 'px'; t.style.top = (e.clientY + 14) + 'px'; }
+
 function drawDeclines(list) {
 const box = $('#declines');
 if (!list.length) { box.innerHTML = '<div class="empty">Відмов за період немає 👌</div>'; return; }
 const max = Math.max.apply(null, list.map(x => x.count));
 box.innerHTML = '<div class="bars-h">' + list.map(x => '<div class="bh"><span>' + esc(x.reason) + '</span><span class="t"><i style="width:' + (x.count / max * 100) + '%"></i></span><span>' + x.count + '</span></div>').join('') + '</div>';
 }
+
 function drawStores() {
 const t = $('#storeTable'), d = DATA, q = $('#storeSearch').value.trim().toLowerCase();
 let rows = d.stores.filter(s => !q || s.name.toLowerCase().includes(q) || s.region.toLowerCase().includes(q));
@@ -275,6 +296,7 @@ if (!list.length) { t.innerHTML = '<tr><td class="empty">Даних по кар�
 t.innerHTML = '<tr><th>Підрядник</th><th>Куплено, л</th><th>Сума, грн</th><th>Ціна, грн/л</th><th>Доставлено, л</th><th>Баланс, л</th></tr>' +
 list.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + fmt(c.bought) + '</td><td>' + fmt(c.sum) + '</td><td>' + (c.avgPrice ? nf1.format(c.avgPrice) : '—') + '</td><td>' + fmt(c.delivered) + '</td><td class="' + (c.balance > 0 ? 'neg' : c.balance < 0 ? 'pos' : '') + '">' + (c.balance > 0 ? '+' : '') + fmt(c.balance) + '</td></tr>').join('');
 }
+
 // ---------- Демо ----------
 function makeDemo() {
 const days = [], stores = []; const today = new Date();
@@ -291,6 +313,7 @@ months: [pm, m], stores: stores.sort((a, b) => b.total - a.total), days: days,
 contractors: [{ id: '1', name: 'Коваль О.П.', bought: 41000, sum: 2250000, delivered: 40100, balance: 900, avgPrice: 54.9 }, { id: '2', name: 'ФОП Сидоренко', bought: 22100, sum: 1209000, delivered: 22360, balance: -260, avgPrice: 54.7 }]
 };
 }
+
 // ---------- Події ----------
 $('#btnGo').onclick = load;
 $('#btnMonth').onclick = () => { const r = monthRange(0); setPeriod(r[0], r[1]); load(); };
@@ -301,6 +324,7 @@ $('#storeSearch').oninput = () => DATA && drawStores();
 $('#btnSet').onclick = () => { const c = cfg(); $('#cfgUrl').value = c.url || ''; $('#cfgTok').value = c.token || ''; $('#dlg').showModal(); };
 $('#cfgCancel').onclick = () => $('#dlg').close();
 $('#cfgSave').onclick = () => { localStorage.setItem('fuelDash', JSON.stringify({ url: $('#cfgUrl').value.trim(), token: $('#cfgTok').value.trim() })); $('#dlg').close(); demo = false; $('#btnDemo').textContent = 'Демо-дані'; load(); };
+
 const r0 = monthRange(0); setPeriod(r0[0], r0[1]);
 if (new URLSearchParams(location.search).has('demo')) { demo = true; $('#btnDemo').textContent = 'Реальні дані'; }
 load();
