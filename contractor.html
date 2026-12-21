@@ -85,6 +85,27 @@ select { flex: 1; } input { width: 100%; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; margin: 0; }
 .kv dt { color: var(--hint); } .kv dd { margin: 0; }
 .back { background: none; border: 0; color: var(--btn); font: inherit; padding: 0; margin-bottom: 4px; }
+.acts { margin-top: 12px; }
+.acts .btn { flex: 1 1 auto; }
+.acts.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.panel { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 10px; }
+.lbl { font-size: 13px; color: var(--hint); }
+.unit { color: var(--hint); }
+textarea { font: inherit; font-size: 15px; color: var(--text); background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; width: 100%; min-height: 84px; resize: vertical; }
+.opts { border: 0; margin: 0; padding: 0; display: grid; }
+.opts legend { font-size: 13px; color: var(--hint); padding: 0; margin-bottom: 2px; }
+.opt { display: flex; gap: 10px; align-items: center; padding: 8px 2px; font-size: 15px; }
+.opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--btn); flex: none; }
+.ph { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ph img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.phv { display: flex; gap: 8px; align-items: center; }
+.hintx { color: var(--hint); font-size: 13px; }
+.th + .th { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.th .h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.bub { background: var(--bg2); border-radius: 12px; padding: 8px 11px; margin: 6px 0; font-size: 15px; max-width: 88%; width: fit-content; overflow-wrap: anywhere; }
+.bub.me { margin-left: auto; background: rgba(37,125,224,.13); }
+.bub .mh { font-size: 12px; color: var(--hint); margin-bottom: 2px; }
+.btn.bad { background: var(--bad); color: #fff; }
 .big { font-size: 28px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -106,7 +127,7 @@ const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Num
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
 const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
-const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, photo: null, f: {} };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 async function call(body) {
@@ -139,8 +160,9 @@ function toBack(on) {
 if (!tg || !tg.BackButton) return;
 try { if (on) { tg.BackButton.show(); tg.BackButton.onClick(goMain); } else { tg.BackButton.hide(); tg.BackButton.offClick(goMain); } } catch (e) { }
 }
-function goMain() { S.view = 'main'; S.order = null; S.err = null; S.msg = null; toBack(false); load(); }
-function goOrder(id) { S.view = 'order'; S.orderId = String(id); S.err = null; S.msg = null; load(); }
+function resetForm() { S.panel = null; S.photo = null; S.f = {}; }
+function goMain() { S.view = 'main'; S.order = null; S.err = null; S.msg = null; resetForm(); toBack(false); load(); }
+function goOrder(id, panel) { S.view = 'order'; S.orderId = String(id); S.err = null; S.msg = null; resetForm(); S.panel = panel || null; S.scrollPanel = !!panel; load(); }
 
 // ---------- Малювання ----------
 function draw() {
@@ -165,7 +187,7 @@ el.innerHTML = '<div class="top"><h1>' + esc(d.user.company || d.user.name) + '<
 (worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d)) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : drawRes(d)) + '</main>';
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.msg = null; draw(); });
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; load(); });
-document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(b.dataset.open));
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(b.dataset.open, b.dataset.act));
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
 document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeMember(b.dataset.rm, b.dataset.name, b));
 const add = $('#addm'); if (add) add.onclick = addMember;
@@ -184,7 +206,7 @@ return '<div class="card ord"><div class="h"><b>№' + o.id + ' · ' + nf.format
 '<div class="m">📅 ' + esc(fmtDate(o.date)) + (o.eta && kind === 'mine' ? ' · 🚚 ' + esc(o.eta) : '') + '</div>' +
 (o.hours && kind !== 'done' ? '<div class="m">🕒 ' + esc(o.hours) + '</div>' : '') +
 (o.comment ? '<div class="m">💬 ' + esc(o.comment) + '</div>' : '') + (kind === 'done' && o.deliveredAt ? '<div class="m">📦 ' + esc(o.deliveredAt) + '</div>' : '') +
-(extra || '') + '<div class="row"><button class="btn ghost" data-open="' + o.id + '">Дані заявки</button></div></div>';
+(extra || '') + (kind === 'my' ? '' : '<div class="row"><button class="btn ghost" data-open="' + o.id + '">Дані заявки</button></div>') + '</div>';
 }
 function execSelect(o, list) {
 return '<div class="row"><select id="ex-' + o.id + '" aria-label="Виконавець №' + o.id + '"><option value="">— без виконавця —</option>' +
@@ -218,9 +240,11 @@ h += '<div class="card"><h2>Додати людину</h2><div class="cap">Пі�
 return h;
 }
 function drawWorkerNow(d) {
-let h = '<div class="note">Позначити «Доставлено» або повернути заявку керівнику — кнопками під заявкою в боті.</div>';
-h += '<div class="kpis"><div class="kpi wide"><div class="v">' + d.now.mine.length + '</div><div class="l">Призначено вам</div><div class="n">' + nf.format(d.now.mine.reduce((s, o) => s + o.liters, 0)) + ' л</div></div></div>';
-h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'my')).join('') : '<div class="card empty">Призначених заявок немає 👌</div>';
+let h = '<div class="kpis"><div class="kpi wide"><div class="v">' + d.now.mine.length + '</div><div class="l">Призначено вам</div><div class="n">' + nf.format(d.now.mine.reduce((s, o) => s + o.liters, 0)) + ' л</div></div></div>';
+const acts = o => '<div class="row acts g2"><button class="btn" data-open="' + o.id + '" data-act="deliver">📦 Доставлено</button>' +
+'<button class="btn ghost" data-open="' + o.id + '" data-act="return">↩️ Повернути</button><button class="btn ghost" data-open="' + o.id + '" data-act="ask">💬 Питання</button>' +
+'<button class="btn ghost" data-open="' + o.id + '">📄 Дані заявки</button></div>';
+h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'my', acts(o))).join('') : '<div class="card empty">Призначених заявок немає 👌</div>';
 return h;
 }
 function drawWorkerDone(d) {
@@ -253,6 +277,7 @@ let h = '<main>' + (S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + 
 '<div class="card"><div class="ord"><div class="h"><b style="font-size:18px">Заявка №' + o.id + '</b><span class="sp"></span><span class="tag ' + st + '">' + esc(o.status) + '</span></div></div>' +
 '<div class="big" style="margin:10px 0 2px">' + nf.format(o.liters) + ' л' + (o.urgent ? ' <span class="tag hot" style="font-size:13px;vertical-align:middle">🔥 терміново</span>' : '') + '</div>' +
 '<div class="m" style="color:var(--hint)">📅 ' + esc(fmtDate(o.date)) + (o.eta ? ' · 🚚 орієнтовно ' + esc(o.eta) : '') + '</div></div>';
+h += drawActs(r);
 h += '<div class="card"><h2>🏪 ' + esc(o.store) + '</h2><div style="font-size:15px">📍 ' + esc(o.addr) + (o.region ? ' (' + esc(o.region) + ')' : '') + '</div>' +
 (o.hours ? '<div class="m" style="color:var(--hint);font-size:14px;margin-top:4px">🕒 ' + esc(o.hours) + '</div>' : '') +
 '<div class="row"><button class="btn ghost" id="map" data-url="' + esc(map) + '">🗺 На карті</button></div></div>';
@@ -263,13 +288,138 @@ h += '<div class="card"><dl class="kv">' +
 (o.delivered !== null ? '<dt>Доставлено</dt><dd>' + nf.format(o.delivered) + ' л' + (o.deliveredAt ? ' · ' + esc(o.deliveredAt) : '') + '</dd>' : '') +
 (o.received !== null ? '<dt>Отримав магазин</dt><dd>' + nf.format(o.received) + ' л</dd>' : '') + '</dl></div>';
 if (r.executors) h += '<div class="card"><h2>👷 Виконавець</h2><div class="cap">Отримає заявку в Telegram з кнопками «Доставлено» й «Повернути».</div>' + execSelect(o, r.executors) + '</div>';
-else if (r.user.role === 'worker' && o.status === 'Підтверджено') h += '<div class="note">«📦 Доставлено» і «↩️ Повернути керівнику» — кнопки під цією заявкою в боті.</div>';
+h += drawThreads(r);
 return h + '</main>';
+}
+// ---------- Дії із заявкою (ті самі, що кнопки під заявкою в боті) ----------
+const fv = k => esc(S.f[k] === undefined ? '' : S.f[k]);
+function photoBlock(hint) {
+return '<div class="ph"><input type="file" accept="image/*" id="f-ph" hidden><button class="btn ghost" type="button" id="f-phb">' + (S.photo ? '📷 Інше фото' : '📷 Додати фото') + '</button>' +
+'<span class="phv" id="f-phv" data-hint="' + esc(hint) + '">' + photoView(hint) + '</span></div>';
+}
+function photoView(hint) {
+return S.photo ? '<img src="' + S.photo + '" alt="Вибране фото"><button class="btn danger" type="button" id="f-phx" aria-label="Прибрати фото">✕</button>' : '<span class="hintx">' + esc(hint) + '</span>';
+}
+function drawActs(r) {
+const o = r.order, c = r.can || {};
+if (!c.deliver && !c.ret) return '';
+let h = '<div class="card" id="acts"><h2>Що зробити</h2><div class="row acts" style="margin-top:0">' +
+'<button class="btn' + (S.panel === 'deliver' ? '' : ' ghost') + '" data-panel="deliver" aria-expanded="' + (S.panel === 'deliver') + '">📦 Доставлено</button>' +
+(c.ret ? '<button class="btn' + (S.panel === 'return' ? '' : ' ghost') + '" data-panel="return" aria-expanded="' + (S.panel === 'return') + '">↩️ Повернути</button>' : '') + '</div>';
+if (S.panel === 'deliver' && c.deliver) {
+h += '<div class="panel" id="panel"><label class="lbl" for="f-l">Скільки літрів привезли (замовлено ' + nf.format(o.liters) + ' л)</label>' +
+'<div class="row" style="margin-top:0"><input id="f-l" type="text" inputmode="decimal" autocomplete="off" style="max-width:160px" value="' + (S.f.liters === undefined ? o.liters : fv('liters')) + '"><span class="unit">л</span></div>' +
+photoBlock('Накладна, лічильник або чек — за бажанням') +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go">Зафіксувати доставку</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+}
+if (S.panel === 'return' && c.ret) {
+const sel = S.f.reason === undefined ? '0' : String(S.f.reason);
+h += '<div class="panel" id="panel"><fieldset class="opts"><legend>Причина</legend>' +
+(r.reasons || []).map((x, i) => '<label class="opt"><input type="radio" name="rs" value="' + i + '"' + (String(i) === sel ? ' checked' : '') + '>' + esc(x) + '</label>').join('') + '</fieldset>' +
+'<input id="f-note" type="text" placeholder="Коментар для керівника (необов’язково)" value="' + fv('note') + '">' +
+'<div class="row" style="margin-top:0"><button class="btn bad" id="f-go">Повернути заявку</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+}
+return h + '</div>';
+}
+function drawThreads(r) {
+const list = r.threads || [], c = r.can || {};
+if (!list.length && !c.ask) return '';
+const ST_TAG = { 'Очікує відповіді': 'wait', 'Є відповідь': 'ok', 'Закрито': '' };
+let h = '<div class="card" id="qa"><h2>💬 Питання по заявці</h2><div class="cap">Магазин отримує їх у боті. Відповіді приходять вам у бот і з’являються тут.</div>';
+h += list.map(t => '<div class="th"><div class="h"><b>Питання №' + t.qid + '</b><span class="sp" style="flex:1"></span><span class="tag ' + (ST_TAG[t.status] || '') + '">' + esc(t.status) + '</span></div>' +
+t.msgs.map(m => '<div class="bub' + (m.mine ? ' me' : '') + '"><div class="mh">' + (m.mine ? 'Ви' : esc(m.who) + (m.role === 'ТТ' ? ' · магазин' : m.role === 'Адмін' ? ' · офіс' : '')) + (m.at ? ' · ' + esc(m.at) : '') + '</div>' +
+esc(m.text) + (m.photo ? ' <span class="hintx">📷 фото</span>' : '') + '</div>').join('') +
+(S.panel === 'reply:' + t.qid ? '<div class="panel" id="panel"><textarea id="f-t" aria-label="Відповідь на питання №' + t.qid + '" placeholder="Ваша відповідь">' + fv('text') + '</textarea>' + photoBlock('Можна додати фото') +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go" data-qid="' + t.qid + '">Надіслати</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
+: t.closed ? '' : '<div class="row"><button class="btn ghost" data-panel="reply:' + t.qid + '">↩️ Відповісти</button><button class="btn ghost" data-qclose="' + t.qid + '">✅ Закрити</button></div>') + '</div>').join('');
+if (c.ask) {
+h += S.panel === 'ask' ? '<div class="panel" id="panel"><label class="lbl" for="f-t">Нове питання магазину</label><textarea id="f-t" placeholder="Наприклад: де заїзд до ємності?">' + fv('text') + '</textarea>' + photoBlock('Можна додати фото') +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go">Надіслати магазину</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
+: '<div class="row"><button class="btn ghost" data-panel="ask">✍️ Нове питання магазину</button></div>';
+}
+return h + '</div>';
+}
+function formVals() {
+const g = id => { const e = $('#' + id); return e ? e.value : undefined; };
+const rs = document.querySelector('input[name=rs]:checked');
+const v = {};
+[['liters', 'f-l'], ['note', 'f-note'], ['text', 'f-t']].forEach(x => { const y = g(x[1]); if (y !== undefined) v[x[0]] = y; });
+if (rs) v.reason = rs.value;
+return v;
+}
+async function shrink(file) { // фото з телефону → JPEG до 1600 px, щоб швидко надіслати
+const url = URL.createObjectURL(file);
+try {
+const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+const c = document.createElement('canvas');
+c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+return c.toDataURL('image/jpeg', 0.82);
+} finally { URL.revokeObjectURL(url); }
+}
+function bindPhoto() {
+const inp = $('#f-ph'), b = $('#f-phb'); if (!inp || !b) return;
+const refresh = () => {
+const v = $('#f-phv'); if (v) v.innerHTML = photoView(v.dataset.hint);
+b.textContent = S.photo ? '📷 Інше фото' : '📷 Додати фото';
+const x = $('#f-phx'); if (x) x.onclick = () => { S.photo = null; refresh(); };
+};
+b.onclick = () => inp.click();
+inp.onchange = async () => {
+const f = inp.files && inp.files[0]; if (!f) return;
+b.disabled = true; b.textContent = 'Обробляємо…';
+try { S.photo = await shrink(f); } catch (e) { S.photo = null; S.f = formVals(); S.msg = { text: 'Не вдалося відкрити фото. Спробуйте інше.', warn: true }; b.disabled = false; return draw(); }
+b.disabled = false; inp.value = ''; refresh();
+};
+refresh();
+}
+function haptic(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) { } }
+async function orderAct(body, confirmText, btn) {
+if (S.busy) return;
+S.f = formVals();
+if (confirmText && !(await confirmAsk(confirmText))) return;
+S.busy = true; btn.disabled = true; btn.textContent = 'Надсилаємо…';
+if (S.photo) body.photo = S.photo.split(',')[1];
+const r = await call(body);
+S.busy = false;
+if (r.error) { S.msg = { text: r.message, warn: true }; haptic('error'); draw(); window.scrollTo(0, 0); return; }
+haptic(r.warn ? 'warning' : 'success');
+if (r.now) { S.data = r; S.view = 'main'; S.order = null; S.tab = 'now'; resetForm(); toBack(false); S.msg = { text: r.message, warn: !!r.warn }; draw(); window.scrollTo(0, 0); return; }
+S.order = r; S.msg = { text: r.message, warn: !!r.warn };
+if (!r.warn) resetForm();
+draw(); window.scrollTo(0, 0);
+}
+function submitPanel(btn) {
+const o = S.order.order, v = formVals();
+if (S.panel === 'deliver') {
+const l = Number(String(v.liters || '').replace(/\s/g, '').replace(',', '.'));
+if (!(l > 0)) { S.f = v; S.msg = { text: 'Вкажіть, скільки літрів привезли.', warn: true }; return draw(); }
+return orderAct({ action: 'deliver', id: Number(o.id), liters: l }, 'Зафіксувати доставку №' + o.id + ': ' + nf2.format(l) + ' л? Магазин отримає запит на підтвердження.', btn);
+}
+if (S.panel === 'return') return orderAct({ action: 'return', id: Number(o.id), reason: Number(v.reason || 0), note: v.note || '' }, 'Повернути заявку №' + o.id + ' керівнику?', btn);
+if (!String(v.text || '').trim() && !S.photo) { S.f = v; S.msg = { text: 'Напишіть текст повідомлення.', warn: true }; return draw(); }
+if (S.panel === 'ask') return orderAct({ action: 'ask', id: Number(o.id), text: v.text }, '', btn);
+if (S.panel.indexOf('reply:') === 0) return orderAct({ action: 'reply', qid: Number(btn.dataset.qid), text: v.text }, '', btn);
 }
 function bindOrder() {
 const b = $('#tomain'); if (b) b.onclick = goMain;
 const m = $('#map'); if (m) m.onclick = () => openLink(m.dataset.url);
 document.querySelectorAll('[data-assign]').forEach(x => x.onclick = () => assign(x.dataset.assign, $('#ex-' + x.dataset.assign).value, x, true));
+document.querySelectorAll('[data-panel]').forEach(x => x.onclick = () => {
+const p = x.dataset.panel || null;
+S.f = p === S.panel ? S.f : {}; if (p !== S.panel) S.photo = null;
+S.panel = p === S.panel ? null : p; S.msg = null; S.scrollPanel = !!S.panel; draw();
+});
+document.querySelectorAll('[data-qclose]').forEach(x => x.onclick = () => orderAct({ action: 'qclose', qid: Number(x.dataset.qclose) }, 'Закрити питання №' + x.dataset.qclose + '?', x));
+const go = $('#f-go'); if (go) go.onclick = () => submitPanel(go);
+bindPhoto();
+const pn = $('#panel');
+if (pn && S.scrollPanel) {
+S.scrollPanel = false;
+pn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+const t = pn.querySelector('textarea'); if (t) t.focus({ preventScroll: true });
+}
 }
 
 // ---------- Дії ----------
@@ -328,15 +478,53 @@ team: [
 mine: [
 { id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
 { id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' }
-]
+],
+reasons: ['Немає пального', 'Немає транспорту', 'Не встигаю сьогодні', 'Інше'],
+threads: {
+41: [{ qid: 12, status: 'Є відповідь', closed: false, msgs: [
+{ who: 'Аврора | 7', role: 'ТТ', at: '21.12.2026 09:12', text: 'Ворота відчинені до 17:00, заїзд з двору.', photo: false, uid: '1001' },
+{ who: 'Петро Сидоренко', role: 'Підрядник', at: '21.12.2026 09:20', text: 'Прийняв, буду після обіду.', photo: false, uid: '2101' }] }]
+},
+qn: 13
 };
+function demoOrder(user, worker, o) {
+const me = worker ? '2101' : '2001';
+const conf = o.status === 'Підтверджено';
+const threads = (DM.threads[o.id] || []).map(t => Object.assign({}, t, { msgs: t.msgs.map(m => Object.assign({}, m, { mine: m.uid === me })) }));
+const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me }));
+return { ok: true, user, order: o, mine: true, executors: worker || !conf ? undefined : executors, threads,
+can: { deliver: conf && (!worker || o.execId === '2101'), ret: worker && conf && o.execId === '2101', ask: true }, reasons: worker && conf ? DM.reasons : undefined };
+}
 function demoApi(b) {
 const worker = params.get('role') === 'worker';
 const user = worker ? { name: 'Петро Сидоренко', company: 'ФОП Коваль', areas: '', owner: false, role: 'worker' } : { name: 'Коваль Олег Петрович', company: 'ФОП Коваль', areas: 'Полтавська', owner: true, role: 'admin' };
 const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me }));
-if (b.action === 'order') {
-const o = DM.mine.find(x => String(x.id) === String(b.id)) || DM.mine[0];
-return Promise.resolve({ ok: true, user, order: o, mine: true, executors: worker ? undefined : executors });
+const delay = v => new Promise(res => setTimeout(() => res(v), 350));
+const findO = id => DM.mine.find(x => String(x.id) === String(id)) || DM.mine[0];
+if (b.action === 'order') return Promise.resolve(demoOrder(user, worker, findO(b.id)));
+if (b.action === 'deliver') {
+const o = findO(b.id);
+Object.assign(o, { status: 'Доставлено', delivered: b.liters, deliveredAt: '21.12.2026 14:05' });
+if (!o.execId) Object.assign(o, { exec: user.name, execId: worker ? '2101' : '2001' });
+return delay(Object.assign(demoOrder(user, worker, o), { message: '📦 Доставку №' + o.id + ' зафіксовано: ' + nf2.format(b.liters) + ' л.' + (b.photo ? ' Фото збережено.' : '') + ' Магазин отримав запит на підтвердження.' }));
+}
+if (b.action === 'return') {
+const o = findO(b.id); Object.assign(o, { exec: '', execId: '' });
+const why = DM.reasons[b.reason] + (b.note ? ': ' + b.note : '');
+return delay(demoApi({ action: 'state' }).then(r => Object.assign(r, { message: '↩️ Заявку №' + o.id + ' повернуто керівнику (' + why + ').' })));
+}
+if (b.action === 'ask' || b.action === 'reply' || b.action === 'qclose') {
+let o, t;
+if (b.action === 'ask') {
+o = findO(b.id); t = { qid: DM.qn++, status: 'Очікує відповіді', closed: false, msgs: [] };
+(DM.threads[o.id] = DM.threads[o.id] || []).push(t);
+} else {
+Object.keys(DM.threads).forEach(k => DM.threads[k].forEach(x => { if (x.qid === b.qid) { t = x; o = findO(k); } }));
+}
+if (b.action === 'qclose') { t.status = 'Закрито'; t.closed = true; }
+else { t.msgs.push({ who: user.name, role: 'Підрядник', at: '21.12.2026 14:05', text: b.text || '(фото)', photo: !!b.photo, uid: worker ? '2101' : '2001' }); if (b.action === 'reply') t.status = 'Є відповідь'; }
+const msg = b.action === 'ask' ? '✅ Питання №' + t.qid + ' надіслано магазину. Відповідь прийде в бот і з’явиться тут.' : b.action === 'reply' ? '✅ Відповідь на питання №' + t.qid + ' надіслано.' : '✅ Питання №' + t.qid + ' закрито.';
+return delay(Object.assign(demoOrder(user, worker, o), { message: msg }));
 }
 if (b.action === 'assign') {
 const o = DM.mine.find(x => x.id === b.id); const e = executors.find(x => x.id === b.to);
@@ -355,7 +543,7 @@ DM.team = DM.team.filter(m => m.key !== b.key);
 return demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: 'Прибрано.' }));
 }
 if (worker) {
-return Promise.resolve({ ok: true, user, now: { mine: DM.mine.filter(o => o.execId === '2101') },
+return Promise.resolve({ ok: true, user, now: { mine: DM.mine.filter(o => o.execId === '2101' && o.status === 'Підтверджено') },
 done: [{ id: 37, store: 'Аврора №111, м. Кременчук', addr: 'вул. Соборна 4', region: 'Полтавська', date: '2026-12-19', liters: 600, delivered: 600, deliveredAt: '19.12.2026 13:40', status: 'Прийнято' },
 { id: 33, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-18', liters: 800, delivered: 790, deliveredAt: '18.12.2026 11:05', status: 'Розбіжність' }] });
 }
@@ -374,7 +562,7 @@ new: [
 { id: 44, store: 'Аврора №289, м. Миргород', addr: 'вул. Гоголя 12', region: 'Полтавська', date: '2026-12-21', liters: 600, urgent: true, comment: 'Заїзд з двору', hours: 'ПН - НД 7:00 - 18:00' },
 { id: 45, store: 'Аврора №261, м. Лубни', addr: 'вул. Мазепи 3', region: 'Полтавська', date: '2026-12-22', liters: 400, urgent: false, comment: '', hours: 'ПН - НД 8:00 - 20:00' }
 ],
-mine: DM.mine
+mine: DM.mine.filter(o => o.status === 'Підтверджено')
 },
 res: {
 delivered_l: total, orders: Math.max(1, Math.round(total / 520)), disc: n > 5 ? 2 : 0, bought_l: Math.round(total * 1.012), sum: Math.round(total * 1.012 * 56.4), days,
