@@ -64,6 +64,28 @@ svg text { fill: var(--hint); font-size: 10.5px; font-family: inherit; }
 .center p { color: var(--hint); margin: 0; }
 .tip { position: fixed; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.18); z-index: 10; display: none; }
 .pos { color: var(--good); } .neg { color: var(--bad); }
+.tag.wait { color: var(--warn); border-color: var(--warn); }
+.tag.good { color: var(--good); border-color: var(--good); }
+.row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+select, input { font: inherit; font-size: 15px; color: var(--text); background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+select { flex: 1; } input { width: 100%; }
+.btn { font: inherit; font-size: 15px; border: 0; border-radius: 9px; padding: 9px 14px; background: var(--btn); color: var(--btn-text); font-weight: 600; }
+.btn.ghost { background: transparent; color: var(--btn); border: 1px solid var(--line); font-weight: 500; }
+.btn.danger { background: transparent; color: var(--bad); border: 1px solid var(--line); font-weight: 500; padding: 6px 10px; font-size: 13px; }
+.btn:disabled { opacity: .5; }
+.lnk { color: var(--btn); text-decoration: none; font-size: 14px; }
+.toast { border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; background: rgba(10,143,28,.10); border: 1px solid rgba(10,143,28,.35); }
+.toast.warn { background: rgba(214,58,59,.08); border-color: rgba(214,58,59,.35); }
+.mem { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.mem:last-child { border-bottom: 0; }
+.mem .who { flex: 1; min-width: 0; }
+.mem .who b { display: block; font-weight: 600; }
+.mem .who span { color: var(--hint); font-size: 13px; }
+.form { display: grid; gap: 8px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; margin: 0; }
+.kv dt { color: var(--hint); } .kv dd { margin: 0; }
+.back { background: none; border: 0; color: var(--btn); font: inherit; padding: 0; margin-bottom: 4px; }
+.big { font-size: 28px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -83,8 +105,10 @@ const API = params.get('u') || '';
 const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Number); return WD[new Date(Y, m - 1, d).getDay()] + ', ' + d + ' ' + MN[m - 1]; };
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
-const S = { tab: 'now', period: 'month', data: null, err: null, loading: true };
+const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
+
 async function call(body) {
 if (DEMO) return demoApi(body);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте кабінет кнопкою в боті.' };
@@ -95,39 +119,114 @@ const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type
 return await r.json();
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
 }
+function take(r) { // відповідь з повним станом кабінету
+if (r.error) { S.msg = { text: r.message, warn: true }; return false; }
+if (r.user && r.now) S.data = r;
+if (r.message) S.msg = { text: r.message, warn: !!r.warn };
+return true;
+}
 async function load() {
 S.loading = true; draw();
-const r = await call({ action: 'state', period: S.period });
-if (r.error) { S.err = r; S.data = null; } else { S.data = r; S.err = null; }
+const r = S.view === 'order' ? await call({ action: 'order', id: S.orderId }) : await call({ action: 'state', period: S.period });
+if (r.error) { S.err = r; } else { S.err = null; if (S.view === 'order') S.order = r; else S.data = r; }
 S.loading = false; draw();
 }
+function confirmAsk(text) {
+return new Promise(res => { if (tg && tg.showConfirm && !DEMO) { try { return tg.showConfirm(text, ok => res(!!ok)); } catch (e) { } } res(window.confirm(text)); });
+}
+function openLink(url) { if (tg && tg.openLink && !DEMO) { try { return tg.openLink(url); } catch (e) { } } window.open(url, '_blank'); }
+function toBack(on) {
+if (!tg || !tg.BackButton) return;
+try { if (on) { tg.BackButton.show(); tg.BackButton.onClick(goMain); } else { tg.BackButton.hide(); tg.BackButton.offClick(goMain); } } catch (e) { }
+}
+function goMain() { S.view = 'main'; S.order = null; S.err = null; S.msg = null; toBack(false); load(); }
+function goOrder(id) { S.view = 'order'; S.orderId = String(id); S.err = null; S.msg = null; load(); }
+
+// ---------- Малювання ----------
 function draw() {
 const el = $('#app');
-if (S.loading && !S.data) { el.innerHTML = '<div class="center"><p>Завантаження…</p></div>'; return; }
-if (S.err) { el.innerHTML = '<div class="center"><h2>' + (S.err.error === 'noaccess' ? 'Немає доступу' : 'Не вдалося відкрити') + '</h2><p>' + esc(S.err.message) + '</p></div>'; return; }
+if (S.loading && !(S.view === 'order' ? S.order : S.data)) { el.innerHTML = '<div class="center"><p>Завантаження…</p></div>'; return; }
+if (S.err) {
+el.innerHTML = '<div class="center"><h2>' + (S.err.error === 'noaccess' ? 'Немає доступу' : S.err.error === 'nf' ? 'Заявку не знайдено' : 'Не вдалося відкрити') + '</h2><p>' + esc(S.err.message) + '</p>' +
+(S.view === 'order' ? '<p style="margin-top:16px"><button class="btn ghost" id="tomain">До кабінету</button></p>' : '') + '</div>';
+const b = $('#tomain'); if (b) b.onclick = goMain;
+return;
+}
+if (S.view === 'order') { toBack(true); el.innerHTML = drawOrder(S.order); bindOrder(); return; }
 const d = S.data;
-const n = d.now.new.length;
-el.innerHTML = '<div class="top"><h1>' + esc(d.user.company || d.user.name) + '</h1><div class="sub">' + esc(d.user.name) + (d.user.areas ? ' · ' + esc(d.user.areas) : '') + '</div></div>' +
-'<div class="tabs" role="tablist"><button role="tab" aria-selected="' + (S.tab === 'now') + '" data-tab="now">Зараз' + (n ? '<span class="badge">' + n + '</span>' : '') + '</button>' +
-'<button role="tab" aria-selected="' + (S.tab === 'res') + '" data-tab="res">Результати</button></div><main>' + (S.tab === 'now' ? drawNow(d) : drawRes(d)) + '</main>';
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; draw(); });
+const worker = d.user.role === 'worker';
+const tabs = worker ? [['now', 'Мої заявки', d.now.mine.length], ['done', 'Виконано', 0]]
+: [['now', 'Зараз', d.now.new.length], ['team', 'Команда', d.team.filter(m => m.status === 'invited').length], ['res', 'Результати', 0]];
+if (!tabs.some(t => t[0] === S.tab)) S.tab = 'now';
+el.innerHTML = '<div class="top"><h1>' + esc(d.user.company || d.user.name) + '</h1><div class="sub">' + esc(d.user.name) + ' · ' +
+(worker ? 'робітник' : d.user.owner ? 'керівник' : 'довірена особа') + (d.user.areas && !worker ? ' · ' + esc(d.user.areas) : '') + '</div></div>' +
+'<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" aria-selected="' + (S.tab === t[0]) + '" data-tab="' + t[0] + '">' + t[1] + (t[2] ? '<span class="badge">' + t[2] + '</span>' : '') + '</button>').join('') + '</div><main>' +
+(S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + '">' + esc(S.msg.text) + '</div>' : '') +
+(worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d)) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : drawRes(d)) + '</main>';
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.msg = null; draw(); });
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; load(); });
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(b.dataset.open));
+document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
+document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeMember(b.dataset.rm, b.dataset.name, b));
+const add = $('#addm'); if (add) add.onclick = addMember;
 bindChart();
 }
-function ordCard(o, kind) {
-return '<div class="card ord"><div class="h"><b>№' + o.id + ' · ' + nf.format(o.liters) + ' л</b><span class="sp"></span>' +
-(o.urgent ? '<span class="tag hot">🔥 терміново</span>' : (kind === 'mine' && o.eta ? '<span class="tag ok">' + esc(o.eta) + '</span>' : '')) + '</div>' +
+
+function tagFor(o, kind) {
+if (o.urgent && kind === 'new') return '<span class="tag hot">🔥 терміново</span>';
+if (kind === 'mine') return o.execId ? '<span class="tag good">👷 ' + esc(o.exec) + '</span>' : '<span class="tag wait">без виконавця</span>';
+if (kind === 'done') return '<span class="tag good">' + nf.format(o.delivered || 0) + ' л</span>';
+return o.eta ? '<span class="tag ok">🚚 ' + esc(o.eta) + '</span>' : '';
+}
+function ordCard(o, kind, extra) {
+return '<div class="card ord"><div class="h"><b>№' + o.id + ' · ' + nf.format(o.liters) + ' л</b><span class="sp"></span>' + tagFor(o, kind) + '</div>' +
 '<div class="m">🏪 ' + esc(o.store) + '</div><div class="m">📍 ' + esc(o.addr) + (o.region ? ' (' + esc(o.region) + ')' : '') + '</div>' +
-'<div class="m">📅 ' + esc(fmtDate(o.date)) + (o.hours ? ' · 🕒 ' + esc(o.hours) : '') + '</div>' + (o.comment ? '<div class="m">💬 ' + esc(o.comment) + '</div>' : '') + '</div>';
+'<div class="m">📅 ' + esc(fmtDate(o.date)) + (o.eta && kind === 'mine' ? ' · 🚚 ' + esc(o.eta) : '') + '</div>' +
+(o.hours && kind !== 'done' ? '<div class="m">🕒 ' + esc(o.hours) + '</div>' : '') +
+(o.comment ? '<div class="m">💬 ' + esc(o.comment) + '</div>' : '') + (kind === 'done' && o.deliveredAt ? '<div class="m">📦 ' + esc(o.deliveredAt) + '</div>' : '') +
+(extra || '') + '<div class="row"><button class="btn ghost" data-open="' + o.id + '">Дані заявки</button></div></div>';
+}
+function execSelect(o, list) {
+return '<div class="row"><select id="ex-' + o.id + '" aria-label="Виконавець №' + o.id + '"><option value="">— без виконавця —</option>' +
+list.map(e => '<option value="' + esc(e.id) + '"' + (String(e.id) === String(o.execId) ? ' selected' : '') + '>' + (e.me ? 'Я сам (' + esc(e.name) + ')' : esc(e.name) + (e.worker ? '' : ' · керівник')) + '</option>').join('') +
+'</select><button class="btn" data-assign="' + o.id + '">Призначити</button></div>';
 }
 function drawNow(d) {
-let h = '<div class="note">Підтвердити, відмовитись або позначити доставку можна в боті — тут можна переглянути, що чекає на вас.</div>';
-h += '<div class="kpis"><div class="kpi"><div class="v">' + d.now.new.length + '</div><div class="l">Нових замовлень</div><div class="n">' + nf.format(d.now.new.reduce((s, o) => s + o.liters, 0)) + ' л</div></div>' +
-'<div class="kpi"><div class="v">' + d.now.mine.length + '</div><div class="l">До доставки</div><div class="n">' + nf.format(d.now.mine.reduce((s, o) => s + o.liters, 0)) + ' л</div></div></div>';
-h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>🚚 До доставки</h2></div>';
-h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'mine')).join('') : '<div class="card empty">Підтверджених доставок немає</div>';
-h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>📥 Нові замовлення</h2></div>';
-h += d.now.new.length ? d.now.new.map(o => ordCard(o, 'new')).join('') : '<div class="card empty">Нових замовлень немає 👌</div>';
+const free = d.now.mine.filter(o => !o.execId).length;
+let h = '<div class="kpis"><div class="kpi"><div class="v">' + d.now.new.length + '</div><div class="l">Нових заявок</div><div class="n">' + nf.format(d.now.new.reduce((s, o) => s + o.liters, 0)) + ' л</div></div>' +
+'<div class="kpi"><div class="v">' + d.now.mine.length + '</div><div class="l">До доставки</div><div class="n">' + (free ? 'без виконавця: ' + free : 'усі призначені') + '</div></div></div>';
+h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>🚚 До доставки — призначте виконавця</h2><div class="cap">Виконавець отримає заявку в Telegram і позначить доставку сам. Можна призначити й себе.</div></div>';
+h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'mine', execSelect(o, d.executors))).join('') : '<div class="card empty">Підтверджених заявок немає</div>';
+h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>📥 Нові заявки</h2><div class="cap">Взяти чи відмовитись — кнопками в боті.</div></div>';
+h += d.now.new.length ? d.now.new.map(o => ordCard(o, 'new')).join('') : '<div class="card empty">Нових заявок немає 👌</div>';
+return h;
+}
+function drawTeam(d) {
+const me = d.user;
+let h = '<div class="card"><h2>Команда</h2><div class="cap">Робітники отримують призначені заявки в Telegram. Довірена особа керує, як і ви: бере заявки й призначає.</div>';
+h += d.team.map(m => {
+const canRm = m.role !== 'owner' && !m.me && (m.role === 'worker' || me.owner);
+return '<div class="mem"><div class="who"><b>' + esc(m.name) + (m.me ? ' (ви)' : '') + '</b><span>' + ROLE_L[m.role] + ' · <a class="lnk" href="tel:' + esc(m.phone) + '">' + esc(m.phone) + '</a>' +
+(m.busy ? ' · заявок: ' + m.busy : '') + '</span></div>' +
+(m.status === 'invited' ? '<span class="tag wait">ще не зайшов у бот</span>' : '<span class="tag good">у боті</span>') +
+(canRm ? '<button class="btn danger" data-rm="' + esc(m.key) + '" data-name="' + esc(m.name) + '" aria-label="Прибрати ' + esc(m.name) + '">✕</button>' : '') + '</div>';
+}).join('') + '</div>';
+h += '<div class="card"><h2>Додати людину</h2><div class="cap">Після додавання людина відкриває бот підрядників і натискає «📱 Увійти за номером телефону» — доступ відкривається одразу, без офісу.</div>' +
+'<div class="form"><input id="m-name" placeholder="ПІБ" autocomplete="name"><input id="m-phone" type="tel" placeholder="Телефон, напр. 067 123 45 67" autocomplete="tel">' +
+'<select id="m-role"><option value="worker">Робітник — виконує призначені заявки</option>' + (me.owner ? '<option value="trust">Довірена особа — керує, як керівник</option>' : '') + '</select>' +
+'<button class="btn" id="addm">Додати</button></div></div>';
+return h;
+}
+function drawWorkerNow(d) {
+let h = '<div class="note">Позначити «Доставлено» або повернути заявку керівнику — кнопками під заявкою в боті.</div>';
+h += '<div class="kpis"><div class="kpi wide"><div class="v">' + d.now.mine.length + '</div><div class="l">Призначено вам</div><div class="n">' + nf.format(d.now.mine.reduce((s, o) => s + o.liters, 0)) + ' л</div></div></div>';
+h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'my')).join('') : '<div class="card empty">Призначених заявок немає 👌</div>';
+return h;
+}
+function drawWorkerDone(d) {
+const l = d.done.reduce((s, o) => s + (o.delivered || 0), 0);
+let h = '<div class="kpis"><div class="kpi wide"><div class="v">' + nf.format(l) + ' л</div><div class="l">Доставлено за 30 днів</div><div class="n">' + d.done.length + ' заявок</div></div></div>';
+h += d.done.length ? d.done.map(o => ordCard(o, 'done')).join('') : '<div class="card empty">Ще немає виконаних заявок</div>';
 return h;
 }
 function drawRes(d) {
@@ -135,14 +234,66 @@ const r = d.res;
 let h = '<div class="chips">' + PERIODS.map(p => '<button class="chip" data-p="' + p[0] + '" aria-pressed="' + (S.period === p[0]) + '">' + p[1] + '</button>').join('') + '</div>';
 h += '<div class="cap" style="font-size:12px;color:var(--hint);margin:-4px 2px 10px">' + esc(fmtDate(d.period.from)) + (d.period.from === d.period.to ? '' : ' — ' + esc(fmtDate(d.period.to))) + '</div>';
 const diff = r.bought_l - r.delivered_l;
-h += '<div class="kpis"><div class="kpi wide"><div class="v">' + nf.format(r.delivered_l) + ' л</div><div class="l">Доставлено магазинам</div><div class="n">' + r.orders + ' замовлень' + (r.disc ? ' · розбіжностей: ' + r.disc : '') + '</div></div>' +
+h += '<div class="kpis"><div class="kpi wide"><div class="v">' + nf.format(r.delivered_l) + ' л</div><div class="l">Доставлено магазинам</div><div class="n">' + r.orders + ' заявок' + (r.disc ? ' · розбіжностей: ' + r.disc : '') + '</div></div>' +
 '<div class="kpi"><div class="v">' + nf.format(r.bought_l) + ' л</div><div class="l">Куплено з картки</div><div class="n">' + nf.format(r.sum) + ' грн</div></div>' +
 '<div class="kpi"><div class="v ' + (Math.abs(diff) < 1 ? '' : diff > 0 ? 'pos' : 'neg') + '">' + (diff > 0 ? '+' : '') + nf.format(diff) + ' л</div><div class="l">Куплено − доставлено</div><div class="n">' + (r.bought_l ? nf2.format(r.sum / r.bought_l) + ' грн/л' : '—') + '</div></div></div>';
 h += '<div class="card"><h2>Доставлено по днях</h2><div class="cap">літри</div>' + (r.days.some(x => x.l) ? '<div id="chart"></div>' : '<div class="empty">Немає даних за період</div>') + '</div>';
-h += '<div class="card"><h2>По магазинах</h2>' + (r.byStore.length ? '<div class="bars">' + r.byStore.map(s => '<div class="bar"><span>' + esc(s.name) + '</span><span class="n">' + nf.format(s.l) + ' л</span><div class="t"><i style="width:' + Math.max(2, s.l / r.byStore[0].l * 100) + '%"></i></div><span class="s">' + s.n + ' замовл.</span></div>').join('') + '</div>' : '<div class="empty">Немає даних</div>') + '</div>';
+const bars = (list, unit) => list.length ? '<div class="bars">' + list.map(s => '<div class="bar"><span>' + esc(s.name) + '</span><span class="n">' + nf.format(s.l) + ' л</span><div class="t"><i style="width:' + Math.max(2, s.l / list[0].l * 100) + '%"></i></div><span class="s">' + s.n + ' ' + unit + '</span></div>').join('') + '</div>' : '<div class="empty">Немає даних</div>';
+h += '<div class="card"><h2>По виконавцях</h2>' + bars(r.byExec || [], 'заявок') + '</div>';
+h += '<div class="card"><h2>По магазинах</h2>' + bars(r.byStore, 'заявок') + '</div>';
 h += '<div class="card"><h2>Заправки з картки</h2>' + (r.buys.length ? '<table><tr><th>Дата</th><th>Літри</th><th>Сума, грн</th><th>АЗС</th></tr>' + r.buys.map(b => '<tr><td>' + dm(b.date) + '</td><td>' + nf.format(b.l) + '</td><td>' + nf.format(b.sum) + '</td><td>' + esc(b.azs || '—') + '</td></tr>').join('') + '</table>' : '<div class="empty">Заправок за період немає</div>') + '</div>';
 return h;
 }
+function drawOrder(r) {
+const o = r.order;
+const st = { 'Підтверджено': 'ok', 'Доставлено': 'good', 'Прийнято': 'good', 'Розбіжність': 'hot', 'Нове': 'wait' }[o.status] || '';
+const map = o.lat && o.lon ? 'https://maps.google.com/?q=' + o.lat + ',' + o.lon : 'https://maps.google.com/?q=' + encodeURIComponent(o.addr + ', ' + o.store);
+let h = '<main>' + (S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + '">' + esc(S.msg.text) + '</div>' : '') +
+'<button class="back" id="tomain">← Кабінет</button>' +
+'<div class="card"><div class="ord"><div class="h"><b style="font-size:18px">Заявка №' + o.id + '</b><span class="sp"></span><span class="tag ' + st + '">' + esc(o.status) + '</span></div></div>' +
+'<div class="big" style="margin:10px 0 2px">' + nf.format(o.liters) + ' л' + (o.urgent ? ' <span class="tag hot" style="font-size:13px;vertical-align:middle">🔥 терміново</span>' : '') + '</div>' +
+'<div class="m" style="color:var(--hint)">📅 ' + esc(fmtDate(o.date)) + (o.eta ? ' · 🚚 орієнтовно ' + esc(o.eta) : '') + '</div></div>';
+h += '<div class="card"><h2>🏪 ' + esc(o.store) + '</h2><div style="font-size:15px">📍 ' + esc(o.addr) + (o.region ? ' (' + esc(o.region) + ')' : '') + '</div>' +
+(o.hours ? '<div class="m" style="color:var(--hint);font-size:14px;margin-top:4px">🕒 ' + esc(o.hours) + '</div>' : '') +
+'<div class="row"><button class="btn ghost" id="map" data-url="' + esc(map) + '">🗺 На карті</button></div></div>';
+h += '<div class="card"><dl class="kv">' +
+(o.comment ? '<dt>Коментар</dt><dd>' + esc(o.comment) + '</dd>' : '') +
+(o.firm ? '<dt>Підрядник</dt><dd>' + esc(o.firm) + '</dd>' : '') +
+'<dt>Виконавець</dt><dd>' + (o.exec ? esc(o.exec) : '<span style="color:var(--warn)">не призначено</span>') + '</dd>' +
+(o.delivered !== null ? '<dt>Доставлено</dt><dd>' + nf.format(o.delivered) + ' л' + (o.deliveredAt ? ' · ' + esc(o.deliveredAt) : '') + '</dd>' : '') +
+(o.received !== null ? '<dt>Отримав магазин</dt><dd>' + nf.format(o.received) + ' л</dd>' : '') + '</dl></div>';
+if (r.executors) h += '<div class="card"><h2>👷 Виконавець</h2><div class="cap">Отримає заявку в Telegram з кнопками «Доставлено» й «Повернути».</div>' + execSelect(o, r.executors) + '</div>';
+else if (r.user.role === 'worker' && o.status === 'Підтверджено') h += '<div class="note">«📦 Доставлено» і «↩️ Повернути керівнику» — кнопки під цією заявкою в боті.</div>';
+return h + '</main>';
+}
+function bindOrder() {
+const b = $('#tomain'); if (b) b.onclick = goMain;
+const m = $('#map'); if (m) m.onclick = () => openLink(m.dataset.url);
+document.querySelectorAll('[data-assign]').forEach(x => x.onclick = () => assign(x.dataset.assign, $('#ex-' + x.dataset.assign).value, x, true));
+}
+
+// ---------- Дії ----------
+async function assign(id, to, btn, fromOrder) {
+if (S.busy) return; S.busy = true; btn.disabled = true; btn.textContent = '…';
+const r = await call({ action: 'assign', id: Number(id), to: to, from: fromOrder ? 'order' : '' });
+S.busy = false;
+if (fromOrder) { if (r.error) S.msg = { text: r.message, warn: true }; else { S.order = r; S.msg = { text: r.message || 'Збережено', warn: !!r.warn }; } draw(); return; }
+take(r); draw();
+}
+async function addMember() {
+const name = $('#m-name').value.trim(), phone = $('#m-phone').value.trim(), role = $('#m-role').value;
+if (!name || !phone) { S.msg = { text: 'Вкажіть ПІБ і телефон.', warn: true }; return draw(); }
+const b = $('#addm'); b.disabled = true; b.textContent = 'Додаємо…';
+const r = await call({ action: 'addMember', name, phone, role });
+take(r); draw();
+if (r.warn) { $('#m-name').value = name; $('#m-phone').value = phone; }
+}
+async function removeMember(key, name, btn) {
+if (!(await confirmAsk('Прибрати ' + name + ' з команди? Його незавершені заявки залишаться без виконавця.'))) return;
+btn.disabled = true;
+take(await call({ action: 'removeMember', key })); draw();
+}
+
 // ---------- Простий стовпчиковий графік (SVG) ----------
 function bindChart() {
 const host = $('#chart'); if (!host) return;
@@ -165,10 +316,50 @@ const show = ev => { const x = days[r.dataset.i]; tip.innerHTML = '<b>' + esc(fm
 r.onmousemove = show; r.ontouchstart = show; r.onmouseleave = () => tip.style.display = 'none'; r.ontouchend = () => setTimeout(() => tip.style.display = 'none', 1200);
 });
 }
-// ---------- Демо (?demo) ----------
+
+// ---------- Демо (?demo, ?demo&role=worker, ?demo&order=41) ----------
+const DM = {
+team: [
+{ key: '2001', name: 'Коваль Олег Петрович', phone: '+380501111111', role: 'owner', status: 'active', busy: 1, me: true },
+{ key: '2102', name: 'Коваль Марія', phone: '+380673333333', role: 'trust', status: 'active', busy: 0 },
+{ key: '2101', name: 'Петро Сидоренко', phone: '+380672222222', role: 'worker', status: 'active', busy: 1 },
+{ key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0 }
+],
+mine: [
+{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
+{ id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' }
+]
+};
 function demoApi(b) {
+const worker = params.get('role') === 'worker';
+const user = worker ? { name: 'Петро Сидоренко', company: 'ФОП Коваль', areas: '', owner: false, role: 'worker' } : { name: 'Коваль Олег Петрович', company: 'ФОП Коваль', areas: 'Полтавська', owner: true, role: 'admin' };
+const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me }));
+if (b.action === 'order') {
+const o = DM.mine.find(x => String(x.id) === String(b.id)) || DM.mine[0];
+return Promise.resolve({ ok: true, user, order: o, mine: true, executors: worker ? undefined : executors });
+}
+if (b.action === 'assign') {
+const o = DM.mine.find(x => x.id === b.id); const e = executors.find(x => x.id === b.to);
+if (o) { o.exec = e ? e.name : ''; o.execId = e ? e.id : ''; }
+DM.team.forEach(m => { m.busy = DM.mine.filter(x => x.execId === m.key).length; });
+const msg = e ? '№' + b.id + ' → ' + e.name + '. Повідомлення надіслано в Telegram.' : 'З №' + b.id + ' знято виконавця.';
+if (b.from === 'order') return Promise.resolve({ ok: true, user, order: o, mine: true, executors, message: msg });
+return demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: msg }));
+}
+if (b.action === 'addMember') {
+DM.team.push({ key: 'тел:' + b.phone.replace(/\D/g, ''), name: b.name, phone: b.phone, role: b.role, status: 'invited', busy: 0 });
+return demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: b.name + ' додано. Нехай відкриє @kanistra_partner_bot і натисне «📱 Увійти за номером телефону».' }));
+}
+if (b.action === 'removeMember') {
+DM.team = DM.team.filter(m => m.key !== b.key);
+return demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: 'Прибрано.' }));
+}
+if (worker) {
+return Promise.resolve({ ok: true, user, now: { mine: DM.mine.filter(o => o.execId === '2101') },
+done: [{ id: 37, store: 'Аврора №111, м. Кременчук', addr: 'вул. Соборна 4', region: 'Полтавська', date: '2026-12-19', liters: 600, delivered: 600, deliveredAt: '19.12.2026 13:40', status: 'Прийнято' },
+{ id: 33, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-18', liters: 800, delivered: 790, deliveredAt: '18.12.2026 11:05', status: 'Розбіжність' }] });
+}
 const days = [];
-const seed = { today: 1, week: 5, month: 21, prev: 24 }[b.period || 'month'];
 const from = { today: '2026-12-21', week: '2026-12-21', month: '2026-12-01', prev: '2026-11-01' }[b.period || 'month'];
 const to = { today: '2026-12-21', week: '2026-12-21', month: '2026-12-21', prev: '2026-11-30' }[b.period || 'month'];
 const n = { today: 1, week: 1, month: 21, prev: 30 }[b.period || 'month'];
@@ -177,17 +368,18 @@ for (let i = 0; i < n; i++) { const d = new Date(start); d.setDate(start.getDate
 const total = days.reduce((s, x) => s + x.l, 0);
 const stores = [['Аврора №7, м. Полтава', .26], ['Аврора №43, м. Полтава', .22], ['Аврора №111, м. Кременчук', .2], ['Аврора №289, м. Миргород', .17], ['Аврора №261, м. Лубни', .15]];
 return Promise.resolve({
-ok: true, user: { name: 'Коваль Олег Петрович', company: 'ФОП Коваль', areas: 'Полтавська' }, period: { from, to },
+ok: true, user, period: { from, to }, team: DM.team, executors,
 now: {
 new: [
 { id: 44, store: 'Аврора №289, м. Миргород', addr: 'вул. Гоголя 12', region: 'Полтавська', date: '2026-12-21', liters: 600, urgent: true, comment: 'Заїзд з двору', hours: 'ПН - НД 7:00 - 18:00' },
 { id: 45, store: 'Аврора №261, м. Лубни', addr: 'вул. Мазепи 3', region: 'Полтавська', date: '2026-12-22', liters: 400, urgent: false, comment: '', hours: 'ПН - НД 8:00 - 20:00' }
 ],
-mine: [{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-21', liters: 800, urgent: false, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00' }]
+mine: DM.mine
 },
 res: {
-delivered_l: total, orders: Math.max(1, Math.round(total / 520)), disc: seed > 5 ? 2 : 0, bought_l: Math.round(total * 1.012), sum: Math.round(total * 1.012 * 56.4), days,
+delivered_l: total, orders: Math.max(1, Math.round(total / 520)), disc: n > 5 ? 2 : 0, bought_l: Math.round(total * 1.012), sum: Math.round(total * 1.012 * 56.4), days,
 byStore: stores.map(s => ({ name: s[0], l: Math.round(total * s[1]), n: Math.max(1, Math.round(total * s[1] / 520)) })),
+byExec: [{ name: 'Петро Сидоренко', l: Math.round(total * .62), n: Math.round(total * .62 / 520) || 1 }, { name: 'Коваль Олег Петрович', l: Math.round(total * .38), n: Math.round(total * .38 / 520) || 1 }],
 buys: [{ date: from, l: Math.round(total * .5), sum: Math.round(total * .5 * 56.2), azs: 'ОККО Полтава' }, { date: to, l: Math.round(total * .51), sum: Math.round(total * .51 * 56.6), azs: 'WOG Кременчук' }].filter(x => x.l > 0)
 }
 });
