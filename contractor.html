@@ -96,9 +96,6 @@ textarea { font: inherit; font-size: 15px; color: var(--text); background: var(-
 .opts legend { font-size: 13px; color: var(--hint); padding: 0; margin-bottom: 2px; }
 .opt { display: flex; gap: 10px; align-items: center; padding: 8px 2px; font-size: 15px; }
 .opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--btn); flex: none; }
-.ph { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.ph img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
-.phv { display: flex; gap: 8px; align-items: center; }
 .hintx { color: var(--hint); font-size: 13px; }
 .th + .th { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .th .h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -127,7 +124,7 @@ const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Num
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
 const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
-const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, photo: null, f: {} };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {} };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 async function call(body) {
@@ -160,7 +157,7 @@ function toBack(on) {
 if (!tg || !tg.BackButton) return;
 try { if (on) { tg.BackButton.show(); tg.BackButton.onClick(goMain); } else { tg.BackButton.hide(); tg.BackButton.offClick(goMain); } } catch (e) { }
 }
-function resetForm() { S.panel = null; S.photo = null; S.f = {}; }
+function resetForm() { S.panel = null; S.f = {}; }
 function goMain() { S.view = 'main'; S.order = null; S.err = null; S.msg = null; resetForm(); toBack(false); load(); }
 function goOrder(id, panel) { S.view = 'order'; S.orderId = String(id); S.err = null; S.msg = null; resetForm(); S.panel = panel || null; S.scrollPanel = !!panel; load(); }
 
@@ -293,13 +290,6 @@ return h + '</main>';
 }
 // ---------- Дії із заявкою (ті самі, що кнопки під заявкою в боті) ----------
 const fv = k => esc(S.f[k] === undefined ? '' : S.f[k]);
-function photoBlock(hint) {
-return '<div class="ph"><input type="file" accept="image/*" id="f-ph" hidden><button class="btn ghost" type="button" id="f-phb">' + (S.photo ? '📷 Інше фото' : '📷 Додати фото') + '</button>' +
-'<span class="phv" id="f-phv" data-hint="' + esc(hint) + '">' + photoView(hint) + '</span></div>';
-}
-function photoView(hint) {
-return S.photo ? '<img src="' + S.photo + '" alt="Вибране фото"><button class="btn danger" type="button" id="f-phx" aria-label="Прибрати фото">✕</button>' : '<span class="hintx">' + esc(hint) + '</span>';
-}
 function drawActs(r) {
 const o = r.order, c = r.can || {};
 if (!c.deliver && !c.ret) return '';
@@ -309,7 +299,6 @@ let h = '<div class="card" id="acts"><h2>Що зробити</h2><div class="row
 if (S.panel === 'deliver' && c.deliver) {
 h += '<div class="panel" id="panel"><label class="lbl" for="f-l">Скільки літрів привезли (замовлено ' + nf.format(o.liters) + ' л)</label>' +
 '<div class="row" style="margin-top:0"><input id="f-l" type="text" inputmode="decimal" autocomplete="off" style="max-width:160px" value="' + (S.f.liters === undefined ? o.liters : fv('liters')) + '"><span class="unit">л</span></div>' +
-photoBlock('Накладна, лічильник або чек — за бажанням') +
 '<div class="row" style="margin-top:0"><button class="btn" id="f-go">Зафіксувати доставку</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
 }
 if (S.panel === 'return' && c.ret) {
@@ -329,11 +318,11 @@ let h = '<div class="card" id="qa"><h2>💬 Питання по заявці</h2
 h += list.map(t => '<div class="th"><div class="h"><b>Питання №' + t.qid + '</b><span class="sp" style="flex:1"></span><span class="tag ' + (ST_TAG[t.status] || '') + '">' + esc(t.status) + '</span></div>' +
 t.msgs.map(m => '<div class="bub' + (m.mine ? ' me' : '') + '"><div class="mh">' + (m.mine ? 'Ви' : esc(m.who) + (m.role === 'ТТ' ? ' · магазин' : m.role === 'Адмін' ? ' · офіс' : '')) + (m.at ? ' · ' + esc(m.at) : '') + '</div>' +
 esc(m.text) + (m.photo ? ' <span class="hintx">📷 фото</span>' : '') + '</div>').join('') +
-(S.panel === 'reply:' + t.qid ? '<div class="panel" id="panel"><textarea id="f-t" aria-label="Відповідь на питання №' + t.qid + '" placeholder="Ваша відповідь">' + fv('text') + '</textarea>' + photoBlock('Можна додати фото') +
+(S.panel === 'reply:' + t.qid ? '<div class="panel" id="panel"><textarea id="f-t" aria-label="Відповідь на питання №' + t.qid + '" placeholder="Ваша відповідь">' + fv('text') + '</textarea>' +
 '<div class="row" style="margin-top:0"><button class="btn" id="f-go" data-qid="' + t.qid + '">Надіслати</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
 : t.closed ? '' : '<div class="row"><button class="btn ghost" data-panel="reply:' + t.qid + '">↩️ Відповісти</button><button class="btn ghost" data-qclose="' + t.qid + '">✅ Закрити</button></div>') + '</div>').join('');
 if (c.ask) {
-h += S.panel === 'ask' ? '<div class="panel" id="panel"><label class="lbl" for="f-t">Нове питання магазину</label><textarea id="f-t" placeholder="Наприклад: де заїзд до ємності?">' + fv('text') + '</textarea>' + photoBlock('Можна додати фото') +
+h += S.panel === 'ask' ? '<div class="panel" id="panel"><label class="lbl" for="f-t">Нове питання магазину</label><textarea id="f-t" placeholder="Наприклад: де заїзд до ємності?">' + fv('text') + '</textarea>' +
 '<div class="row" style="margin-top:0"><button class="btn" id="f-go">Надіслати магазину</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
 : '<div class="row"><button class="btn ghost" data-panel="ask">✍️ Нове питання магазину</button></div>';
 }
@@ -347,40 +336,12 @@ const v = {};
 if (rs) v.reason = rs.value;
 return v;
 }
-async function shrink(file) { // фото з телефону → JPEG до 1600 px, щоб швидко надіслати
-const url = URL.createObjectURL(file);
-try {
-const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-const c = document.createElement('canvas');
-c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-return c.toDataURL('image/jpeg', 0.82);
-} finally { URL.revokeObjectURL(url); }
-}
-function bindPhoto() {
-const inp = $('#f-ph'), b = $('#f-phb'); if (!inp || !b) return;
-const refresh = () => {
-const v = $('#f-phv'); if (v) v.innerHTML = photoView(v.dataset.hint);
-b.textContent = S.photo ? '📷 Інше фото' : '📷 Додати фото';
-const x = $('#f-phx'); if (x) x.onclick = () => { S.photo = null; refresh(); };
-};
-b.onclick = () => inp.click();
-inp.onchange = async () => {
-const f = inp.files && inp.files[0]; if (!f) return;
-b.disabled = true; b.textContent = 'Обробляємо…';
-try { S.photo = await shrink(f); } catch (e) { S.photo = null; S.f = formVals(); S.msg = { text: 'Не вдалося відкрити фото. Спробуйте інше.', warn: true }; b.disabled = false; return draw(); }
-b.disabled = false; inp.value = ''; refresh();
-};
-refresh();
-}
 function haptic(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) { } }
 async function orderAct(body, confirmText, btn) {
 if (S.busy) return;
 S.f = formVals();
 if (confirmText && !(await confirmAsk(confirmText))) return;
 S.busy = true; btn.disabled = true; btn.textContent = 'Надсилаємо…';
-if (S.photo) body.photo = S.photo.split(',')[1];
 const r = await call(body);
 S.busy = false;
 if (r.error) { S.msg = { text: r.message, warn: true }; haptic('error'); draw(); window.scrollTo(0, 0); return; }
@@ -398,7 +359,7 @@ if (!(l > 0)) { S.f = v; S.msg = { text: 'Вкажіть, скільки літ�
 return orderAct({ action: 'deliver', id: Number(o.id), liters: l }, 'Зафіксувати доставку №' + o.id + ': ' + nf2.format(l) + ' л? Магазин отримає запит на підтвердження.', btn);
 }
 if (S.panel === 'return') return orderAct({ action: 'return', id: Number(o.id), reason: Number(v.reason || 0), note: v.note || '' }, 'Повернути заявку №' + o.id + ' керівнику?', btn);
-if (!String(v.text || '').trim() && !S.photo) { S.f = v; S.msg = { text: 'Напишіть текст повідомлення.', warn: true }; return draw(); }
+if (!String(v.text || '').trim()) { S.f = v; S.msg = { text: 'Напишіть текст повідомлення.', warn: true }; return draw(); }
 if (S.panel === 'ask') return orderAct({ action: 'ask', id: Number(o.id), text: v.text }, '', btn);
 if (S.panel.indexOf('reply:') === 0) return orderAct({ action: 'reply', qid: Number(btn.dataset.qid), text: v.text }, '', btn);
 }
@@ -408,12 +369,11 @@ const m = $('#map'); if (m) m.onclick = () => openLink(m.dataset.url);
 document.querySelectorAll('[data-assign]').forEach(x => x.onclick = () => assign(x.dataset.assign, $('#ex-' + x.dataset.assign).value, x, true));
 document.querySelectorAll('[data-panel]').forEach(x => x.onclick = () => {
 const p = x.dataset.panel || null;
-S.f = p === S.panel ? S.f : {}; if (p !== S.panel) S.photo = null;
+S.f = p === S.panel ? S.f : {};
 S.panel = p === S.panel ? null : p; S.msg = null; S.scrollPanel = !!S.panel; draw();
 });
 document.querySelectorAll('[data-qclose]').forEach(x => x.onclick = () => orderAct({ action: 'qclose', qid: Number(x.dataset.qclose) }, 'Закрити питання №' + x.dataset.qclose + '?', x));
 const go = $('#f-go'); if (go) go.onclick = () => submitPanel(go);
-bindPhoto();
 const pn = $('#panel');
 if (pn && S.scrollPanel) {
 S.scrollPanel = false;
@@ -506,7 +466,7 @@ if (b.action === 'deliver') {
 const o = findO(b.id);
 Object.assign(o, { status: 'Доставлено', delivered: b.liters, deliveredAt: '21.12.2026 14:05' });
 if (!o.execId) Object.assign(o, { exec: user.name, execId: worker ? '2101' : '2001' });
-return delay(Object.assign(demoOrder(user, worker, o), { message: '📦 Доставку №' + o.id + ' зафіксовано: ' + nf2.format(b.liters) + ' л.' + (b.photo ? ' Фото збережено.' : '') + ' Магазин отримав запит на підтвердження.' }));
+return delay(Object.assign(demoOrder(user, worker, o), { message: '📦 Доставку №' + o.id + ' зафіксовано: ' + nf2.format(b.liters) + ' л. Магазин отримав запит на підтвердження.' }));
 }
 if (b.action === 'return') {
 const o = findO(b.id); Object.assign(o, { exec: '', execId: '' });
@@ -522,7 +482,7 @@ o = findO(b.id); t = { qid: DM.qn++, status: 'Очікує відповіді', 
 Object.keys(DM.threads).forEach(k => DM.threads[k].forEach(x => { if (x.qid === b.qid) { t = x; o = findO(k); } }));
 }
 if (b.action === 'qclose') { t.status = 'Закрито'; t.closed = true; }
-else { t.msgs.push({ who: user.name, role: 'Підрядник', at: '21.12.2026 14:05', text: b.text || '(фото)', photo: !!b.photo, uid: worker ? '2101' : '2001' }); if (b.action === 'reply') t.status = 'Є відповідь'; }
+else { t.msgs.push({ who: user.name, role: 'Підрядник', at: '21.12.2026 14:05', text: b.text, photo: false, uid: worker ? '2101' : '2001' }); if (b.action === 'reply') t.status = 'Є відповідь'; }
 const msg = b.action === 'ask' ? '✅ Питання №' + t.qid + ' надіслано магазину. Відповідь прийде в бот і з’явиться тут.' : b.action === 'reply' ? '✅ Відповідь на питання №' + t.qid + ' надіслано.' : '✅ Питання №' + t.qid + ' закрито.';
 return delay(Object.assign(demoOrder(user, worker, o), { message: msg }));
 }
