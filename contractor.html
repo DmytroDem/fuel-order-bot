@@ -104,6 +104,12 @@ textarea { font: inherit; font-size: 15px; color: var(--text); background: var(-
 .bub.me { margin-left: auto; background: rgba(37,125,224,.13); }
 .bub .mh { font-size: 12px; color: var(--hint); margin-bottom: 2px; }
 .btn.bad { background: var(--bad); color: #fff; }
+.bulk { position: sticky; bottom: 8px; z-index: 5; background: var(--bg); border: 1px solid var(--btn); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.bulk .row { margin-top: 8px; }
+.flt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.flt select { width: 100%; }
+.sel { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); }
+.cities { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; margin-top: 8px; }
 .big { font-size: 28px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -128,7 +134,7 @@ const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Num
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
 const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
-const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {} };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, fReg: '', fCity: '', fFree: false, cityEdit: null };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 async function call(body) {
@@ -193,6 +199,7 @@ document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
 document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeMember(b.dataset.rm, b.dataset.name, b));
 const add = $('#addm'); if (add) add.onclick = addMember;
+bindBulk();
 bindChart();
 }
 
@@ -220,19 +227,91 @@ function drawNow(d) {
 const free = d.now.mine.filter(o => !o.execId).length;
 let h = '<div class="kpis"><div class="kpi"><div class="v">' + d.now.new.length + '</div><div class="l">Нових заявок</div><div class="n">' + nf.format(d.now.new.reduce((s, o) => s + o.liters, 0)) + ' л</div></div>' +
 '<div class="kpi"><div class="v">' + d.now.mine.length + '</div><div class="l">До доставки</div><div class="n">' + (free ? 'без виконавця: ' + free : 'усі призначені') + '</div></div></div>';
-h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>🚚 До доставки — призначте виконавця</h2><div class="cap">Виконавець отримає заявку в Telegram і позначить доставку сам. Можна призначити й себе.</div></div>';
-h += d.now.mine.length ? d.now.mine.map(o => ordCard(o, 'mine', execSelect(o, d.executors))).join('') : '<div class="card empty">Підтверджених заявок немає</div>';
+h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>🚚 До доставки — призначте виконавця</h2><div class="cap">Виконавець отримає заявку в Telegram і позначить доставку сам. Можна призначити й себе. Кілька заявок — позначте галочками й призначте одним кліком.</div></div>';
+if (d.now.mine.length && !VIEW) h += drawBulkFilters(d);
+const vis = bulkOrders(d);
+h += vis.length ? vis.map(o => ordCard(o, 'mine', (VIEW ? '' : '<label class="opt sel"><input type="checkbox" data-sel="' + o.id + '"' + (S.sel[o.id] ? ' checked' : '') + '> Обрати для масового призначення</label>') + execSelect(o, d.executors))).join('')
+: '<div class="card empty">' + (d.now.mine.length ? 'За цим фільтром заявок немає' : 'Підтверджених заявок немає') + '</div>';
+if (!VIEW) h += drawBulkBar(d);
 h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>📥 Нові заявки</h2><div class="cap">Взяти чи відмовитись — кнопками в боті.</div></div>';
 h += d.now.new.length ? d.now.new.map(o => ordCard(o, 'new')).join('') : '<div class="card empty">Нових заявок немає 👌</div>';
 return h;
+}
+// ---------- Масове делегування ----------
+function bulkOrders(d) { return d.now.mine.filter(o => (!S.fReg || o.region === S.fReg) && (!S.fCity || o.city === S.fCity) && (!S.fFree || !o.execId)); }
+function selIds(d) { return d.now.mine.filter(o => S.sel[o.id]).map(o => o.id); }
+function drawBulkFilters(d) {
+const all = d.now.mine;
+const regs = [...new Set(all.map(o => o.region).filter(Boolean))].sort();
+const cities = [...new Set(all.filter(o => !S.fReg || o.region === S.fReg).map(o => o.city).filter(Boolean))].sort();
+const vis = bulkOrders(d);
+const opt = (v, cur, all) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v || all) + '</option>';
+return '<div class="card"><div class="flt"><select id="f-reg" aria-label="Область">' + opt('', S.fReg, 'Усі області') + regs.map(x => opt(x, S.fReg)).join('') + '</select>' +
+'<select id="f-city" aria-label="Місто">' + opt('', S.fCity, 'Усі міста') + cities.map(x => opt(x, S.fCity)).join('') + '</select></div>' +
+'<label class="opt"><input type="checkbox" id="f-free"' + (S.fFree ? ' checked' : '') + '> Лише без виконавця</label>' +
+'<div class="row"><button class="btn ghost" id="sel-all"' + (vis.length ? '' : ' disabled') + '>☑️ Обрати всі за фільтром (' + vis.length + ')</button><button class="btn ghost" id="sel-none"' + (selIds(d).length ? '' : ' disabled') + '>Зняти вибір</button></div></div>';
+}
+function drawBulkBar(d) {
+const ids = selIds(d);
+if (!ids.length) return '';
+const orders = d.now.mine.filter(o => S.sel[o.id]);
+const cset = new Set(orders.map(o => o.city).filter(Boolean));
+const fits = e => !!(e.cities && e.cities.some(c => cset.has(c)));
+const list = d.executors.slice().sort((a, b) => (fits(b) ? 1 : 0) - (fits(a) ? 1 : 0) || a.name.localeCompare(b.name, 'uk'));
+const sel = S.bulkTo && list.some(e => e.id === S.bulkTo) ? S.bulkTo : '';
+return '<div class="card bulk"><b>Обрано: ' + ids.length + ' · ' + nf.format(orders.reduce((s, o) => s + o.liters, 0)) + ' л</b>' +
+(cset.size ? '<div class="hintx">Міста: ' + esc([...cset].join(', ')) + '</div>' : '') +
+'<div class="row"><select id="bulk-to" aria-label="Кому призначити"><option value="">— оберіть виконавця —</option>' + list.map(e => '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' +
+(fits(e) ? '⭐ ' : '') + (e.me ? 'Я сам (' + esc(e.name) + ')' : esc(e.name) + (e.worker ? '' : ' · керівник')) + (e.cities && e.cities.length ? ' · ' + esc(e.cities.join(', ')) : '') + '</option>').join('') + '</select></div>' +
+'<div class="row"><button class="btn" id="bulk-go">👷 Призначити обраним</button><button class="btn ghost" id="bulk-off">🚫 Зняти виконавця</button></div></div>';
+}
+function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+function pruneSel() { const vis = new Set(bulkOrders(S.data).map(o => String(o.id))); Object.keys(S.sel).forEach(id => { if (!vis.has(id)) delete S.sel[id]; }); }
+function bindBulk() {
+document.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { if (c.checked) S.sel[c.dataset.sel] = 1; else delete S.sel[c.dataset.sel]; keepScroll(draw); });
+const fr = $('#f-reg'); if (fr) fr.onchange = () => { S.fReg = fr.value; S.fCity = ''; pruneSel(); keepScroll(draw); };
+const fc = $('#f-city'); if (fc) fc.onchange = () => { S.fCity = fc.value; pruneSel(); keepScroll(draw); };
+const ff = $('#f-free'); if (ff) ff.onchange = () => { S.fFree = ff.checked; pruneSel(); keepScroll(draw); };
+const sa = $('#sel-all'); if (sa) sa.onclick = () => { bulkOrders(S.data).forEach(o => { S.sel[o.id] = 1; }); keepScroll(draw); };
+const sn = $('#sel-none'); if (sn) sn.onclick = () => { S.sel = {}; keepScroll(draw); };
+const bt = $('#bulk-to'); if (bt) bt.onchange = () => { S.bulkTo = bt.value; };
+const go = $('#bulk-go'); if (go) go.onclick = () => bulk(true, go);
+const off = $('#bulk-off'); if (off) off.onclick = () => bulk(false, off);
+document.querySelectorAll('[data-cities]').forEach(b => b.onclick = () => { S.cityEdit = S.cityEdit === b.dataset.cities ? null : b.dataset.cities; keepScroll(draw); });
+const cq = $('#c-q'); if (cq) cq.oninput = () => document.querySelectorAll('.cities .opt').forEach(l => { l.style.display = l.textContent.toLowerCase().indexOf(cq.value.trim().toLowerCase()) >= 0 ? '' : 'none'; });
+const cs = $('#c-save'); if (cs) cs.onclick = saveCities;
+const cc = $('#c-cancel'); if (cc) cc.onclick = () => { S.cityEdit = null; draw(); };
+}
+async function bulk(assign, btn) {
+if (S.busy) return;
+const ids = selIds(S.data);
+if (!ids.length) return;
+const to = ($('#bulk-to') || {}).value || '';
+if (assign && !to) { S.msg = { text: 'Оберіть, кому призначити.', warn: true }; window.scrollTo(0, 0); return draw(); }
+const who = (S.data.executors.find(e => e.id === to) || {}).name || '';
+if (!(await confirmAsk(assign ? 'Призначити ' + ids.length + ' заявок: ' + who + '?' : 'Зняти виконавця з ' + ids.length + ' заявок?'))) return;
+S.busy = true; btn.disabled = true;
+const r = await call(assign ? { action: 'bulkAssign', ids, to } : { action: 'bulkUnassign', ids });
+S.busy = false;
+if (take(r)) { S.sel = {}; }
+window.scrollTo(0, 0); draw();
+}
+async function saveCities() {
+const key = S.cityEdit; if (!key) return;
+const cities = [...document.querySelectorAll('.cities input:checked')].map(i => i.value);
+const b = $('#c-save'); b.disabled = true;
+const r = await call({ action: 'setMemberCities', key, cities });
+if (take(r)) S.cityEdit = null;
+draw();
 }
 function drawTeam(d) {
 const me = d.user;
 let h = '<div class="card"><h2>Команда</h2><div class="cap">Робітники отримують призначені заявки в Telegram. Довірена особа керує, як і ви: бере заявки й призначає.</div>';
 h += d.team.map(m => {
 const canRm = !VIEW && m.role !== 'owner' && !m.me && (m.role === 'worker' || me.owner);
-return '<div class="mem"><div class="who"><b>' + esc(m.name) + (m.me ? ' (ви)' : '') + '</b><span>' + ROLE_L[m.role] + ' · <a class="lnk" href="tel:' + esc(m.phone) + '">' + esc(m.phone) + '</a>' +
-(m.busy ? ' · заявок: ' + m.busy : '') + '</span></div>' +
+return (S.cityEdit === m.key ? drawCityEdit(d, m) : '') + '<div class="mem"><div class="who"><b>' + esc(m.name) + (m.me ? ' (ви)' : '') + '</b><span>' + ROLE_L[m.role] + ' · <a class="lnk" href="tel:' + esc(m.phone) + '">' + esc(m.phone) + '</a>' +
+(m.busy ? ' · заявок: ' + m.busy : '') + (m.role !== 'owner' ? '<br>🏙 ' + (m.cities && m.cities.length ? esc(m.cities.join(', ')) : 'усі міста') : '') + '</span></div>' +
+(!VIEW && m.role !== 'owner' ? '<button class="btn ghost" data-cities="' + esc(m.key) + '" aria-label="Міста: ' + esc(m.name) + '">🏙</button>' : '') +
 (m.status === 'invited' ? '<span class="tag wait">ще не зайшов у бот</span>' : '<span class="tag good">у боті</span>') +
 (canRm ? '<button class="btn danger" data-rm="' + esc(m.key) + '" data-name="' + esc(m.name) + '" aria-label="Прибрати ' + esc(m.name) + '">✕</button>' : '') + '</div>';
 }).join('') + '</div>';
@@ -242,6 +321,13 @@ h += '<div class="card"><h2>Додати людину</h2><div class="cap">Пі�
 '<select id="m-role"><option value="worker">Робітник — виконує призначені заявки</option>' + (me.owner ? '<option value="trust">Довірена особа — керує, як керівник</option>' : '') + '</select>' +
 '<button class="btn" id="addm">Додати</button></div></div>';
 return h;
+}
+function drawCityEdit(d, m) {
+const have = new Set(m.cities || []);
+const opts = [...new Set((d.cityOptions || []).concat(m.cities || []))].sort((a, b) => a.localeCompare(b, 'uk'));
+return '<div class="panel"><div class="lbl">Міста для: <b>' + esc(m.name) + '</b>. Підказка при призначенні: ⭐ і першими в списку — працівники, чиє місто збігається з містом заявки. Без вибору — універсальний.</div>' +
+'<input id="c-q" placeholder="Знайти місто" autocomplete="off"><div class="cities">' + (opts.length ? opts.map(c => '<label class="opt"><input type="checkbox" value="' + esc(c) + '"' + (have.has(c) ? ' checked' : '') + '> ' + esc(c) + '</label>').join('') : '<div class="hintx">Міст не знайдено — зверніться до офісу.</div>') + '</div>' +
+'<div class="row"><button class="btn" id="c-save">Зберегти</button><button class="btn ghost" id="c-cancel">Скасувати</button></div></div>';
 }
 function drawWorkerNow(d) {
 let h = '<div class="kpis"><div class="kpi wide"><div class="v">' + d.now.mine.length + '</div><div class="l">Призначено вам</div><div class="n">' + nf.format(d.now.mine.reduce((s, o) => s + o.liters, 0)) + ' л</div></div></div>';
@@ -321,17 +407,17 @@ function drawThreads(r) {
 const list = r.threads || [], c = VIEW ? {} : (r.can || {});
 if (!list.length && !c.ask) return '';
 const ST_TAG = { 'Очікує відповіді': 'wait', 'Є відповідь': 'ok', 'Закрито': '' };
-let h = '<div class="card" id="qa"><h2>💬 Питання по заявці</h2><div class="cap">Магазин отримує їх у боті. Відповіді приходять вам у бот і з’являються тут.</div>';
+let h = '<div class="card" id="qa"><h2>💬 Питання по заявці</h2><div class="cap">Питання йдуть в офіс. Відповіді приходять вам у бот і з’являються тут.</div>';
 h += list.map(t => '<div class="th"><div class="h"><b>Питання №' + t.qid + '</b><span class="sp" style="flex:1"></span><span class="tag ' + (ST_TAG[t.status] || '') + '">' + esc(t.status) + '</span></div>' +
-t.msgs.map(m => '<div class="bub' + (m.mine ? ' me' : '') + '"><div class="mh">' + (m.mine ? 'Ви' : esc(m.who) + (m.role === 'ТТ' ? ' · магазин' : m.role === 'Адмін' ? ' · офіс' : '')) + (m.at ? ' · ' + esc(m.at) : '') + '</div>' +
+t.msgs.map(m => '<div class="bub' + (m.mine ? ' me' : '') + '"><div class="mh">' + (m.mine ? 'Ви' : esc(m.who) + (m.role === 'ТТ' ? ' · магазин' : m.role === 'Адмін' ? ' · офіс' : m.role === 'ТМ' ? ' · територіальний менеджер' : '')) + (m.at ? ' · ' + esc(m.at) : '') + '</div>' +
 esc(m.text) + (m.photo ? ' <span class="hintx">📷 фото</span>' : '') + '</div>').join('') +
 (S.panel === 'reply:' + t.qid ? '<div class="panel" id="panel"><textarea id="f-t" aria-label="Відповідь на питання №' + t.qid + '" placeholder="Ваша відповідь">' + fv('text') + '</textarea>' +
 '<div class="row" style="margin-top:0"><button class="btn" id="f-go" data-qid="' + t.qid + '">Надіслати</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
 : t.closed || VIEW ? '' : '<div class="row"><button class="btn ghost" data-panel="reply:' + t.qid + '">↩️ Відповісти</button><button class="btn ghost" data-qclose="' + t.qid + '">✅ Закрити</button></div>') + '</div>').join('');
 if (c.ask) {
-h += S.panel === 'ask' ? '<div class="panel" id="panel"><label class="lbl" for="f-t">Нове питання магазину</label><textarea id="f-t" placeholder="Наприклад: де заїзд до ємності?">' + fv('text') + '</textarea>' +
-'<div class="row" style="margin-top:0"><button class="btn" id="f-go">Надіслати магазину</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
-: '<div class="row"><button class="btn ghost" data-panel="ask">✍️ Нове питання магазину</button></div>';
+h += S.panel === 'ask' ? '<div class="panel" id="panel"><label class="lbl" for="f-t">Нове питання офісу</label><textarea id="f-t" placeholder="Наприклад: куди розвантажувати?">' + fv('text') + '</textarea>' +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go">Надіслати в офіс</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>'
+: '<div class="row"><button class="btn ghost" data-panel="ask">✍️ Нове питання офісу</button></div>';
 }
 return h + '</div>';
 }
@@ -433,19 +519,23 @@ const show = ev => { const x = days[r.dataset.i]; tip.innerHTML = '<b>' + esc(fm
 r.onmousemove = show; r.ontouchstart = show; r.onmouseleave = () => tip.style.display = 'none'; r.ontouchend = () => setTimeout(() => tip.style.display = 'none', 1200);
 });
 }
-
 // ---------- Демо (?demo, ?demo&role=worker, ?demo&order=41) ----------
 const DM = {
 team: [
 { key: '2001', name: 'Коваль Олег Петрович', phone: '+380501111111', role: 'owner', status: 'active', busy: 1, me: true },
-{ key: '2102', name: 'Коваль Марія', phone: '+380673333333', role: 'trust', status: 'active', busy: 0 },
-{ key: '2101', name: 'Петро Сидоренко', phone: '+380672222222', role: 'worker', status: 'active', busy: 1 },
-{ key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0 }
+{ key: '2102', name: 'Коваль Марія', phone: '+380673333333', role: 'trust', status: 'active', busy: 0, cities: [] },
+{ key: '2101', name: 'Петро Сидоренко', phone: '+380672222222', role: 'worker', status: 'active', busy: 1, cities: ['Полтава', 'Лубни'] },
+{ key: '2103', name: 'Олексій Кременчуцький', phone: '+380674444444', role: 'worker', status: 'active', busy: 0, cities: ['Кременчук', 'Миргород'] },
+{ key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0, cities: [] }
 ],
 mine: [
-{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
-{ id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' }
+{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
+{ id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' },
+...[[43, 'Аврора №111, м. Кременчук', 'вул. Соборна 4', 'Полтавська', 'Кременчук', 600], [46, 'Аврора №112, м. Кременчук', 'вул. Київська 8', 'Полтавська', 'Кременчук', 450],
+[47, 'Аврора №289, м. Миргород', 'вул. Гоголя 12', 'Полтавська', 'Миргород', 500], [48, 'Аврора №261, м. Лубни', 'вул. Мазепи 3', 'Полтавська', 'Лубни', 400],
+[49, 'Аврора №15, м. Харків', 'вул. Сумська 3', 'Харківська', 'Харків', 700]].map(x => ({ id: x[0], store: x[1], addr: x[2], region: x[3], city: x[4], date: '2026-12-22', liters: x[5], eta: '', hours: 'ПН - НД 8:00 - 20:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' }))
 ],
+cityOptions: ['Кременчук', 'Лубни', 'Миргород', 'Полтава', 'Харків'],
 reasons: ['Немає пального', 'Немає транспорту', 'Не встигаю сьогодні', 'Інше'],
 threads: {
 41: [{ qid: 12, status: 'Є відповідь', closed: false, msgs: [
@@ -458,14 +548,14 @@ function demoOrder(user, worker, o) {
 const me = worker ? '2101' : '2001';
 const conf = o.status === 'Підтверджено';
 const threads = (DM.threads[o.id] || []).map(t => Object.assign({}, t, { msgs: t.msgs.map(m => Object.assign({}, m, { mine: m.uid === me })) }));
-const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me }));
+const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me, cities: m.cities || [] }));
 return { ok: true, user, order: o, mine: true, executors: worker || !conf ? undefined : executors, threads,
 can: { deliver: conf && (!worker || o.execId === '2101'), ret: worker && conf && o.execId === '2101', ask: true }, reasons: worker && conf ? DM.reasons : undefined };
 }
 function demoApi(b) {
 const worker = params.get('role') === 'worker' || WHO === '2101';
 const user = worker ? { name: 'Петро Сидоренко', company: 'ФОП Коваль', areas: '', owner: false, role: 'worker' } : { name: 'Коваль Олег Петрович', company: 'ФОП Коваль', areas: 'Полтавська', owner: true, role: 'admin' };
-const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me }));
+const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me, cities: m.cities || [] }));
 const delay = v => new Promise(res => setTimeout(() => res(v), 350));
 const findO = id => DM.mine.find(x => String(x.id) === String(id)) || DM.mine[0];
 if (b.action === 'order') return Promise.resolve(demoOrder(user, worker, findO(b.id)));
@@ -490,7 +580,7 @@ Object.keys(DM.threads).forEach(k => DM.threads[k].forEach(x => { if (x.qid === 
 }
 if (b.action === 'qclose') { t.status = 'Закрито'; t.closed = true; }
 else { t.msgs.push({ who: user.name, role: 'Підрядник', at: '21.12.2026 14:05', text: b.text, photo: false, uid: worker ? '2101' : '2001' }); if (b.action === 'reply') t.status = 'Є відповідь'; }
-const msg = b.action === 'ask' ? '✅ Питання №' + t.qid + ' надіслано магазину. Відповідь прийде в бот і з’явиться тут.' : b.action === 'reply' ? '✅ Відповідь на питання №' + t.qid + ' надіслано.' : '✅ Питання №' + t.qid + ' закрито.';
+const msg = b.action === 'ask' ? '✅ Питання №' + t.qid + ' надіслано в офіс. Відповідь прийде в бот і з’явиться тут.' : b.action === 'reply' ? '✅ Відповідь на питання №' + t.qid + ' надіслано.' : '✅ Питання №' + t.qid + ' закрито.';
 return delay(Object.assign(demoOrder(user, worker, o), { message: msg }));
 }
 if (b.action === 'assign') {
@@ -500,6 +590,18 @@ DM.team.forEach(m => { m.busy = DM.mine.filter(x => x.execId === m.key).length; 
 const msg = e ? '№' + b.id + ' → ' + e.name + '. Повідомлення надіслано в Telegram.' : 'З №' + b.id + ' знято виконавця.';
 if (b.from === 'order') return Promise.resolve({ ok: true, user, order: o, mine: true, executors, message: msg });
 return demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: msg }));
+}
+if (b.action === 'bulkAssign' || b.action === 'bulkUnassign') {
+const e = executors.find(x => x.id === b.to);
+if (b.action === 'bulkAssign' && !e) return delay({ error: 'x', message: 'Оберіть, кому призначити.' });
+const ids = (b.ids || []).map(Number); let n = 0;
+DM.mine.forEach(o => { if (ids.includes(o.id)) { n++; o.exec = e && b.action === 'bulkAssign' ? e.name : ''; o.execId = e && b.action === 'bulkAssign' ? e.id : ''; } });
+DM.team.forEach(m => { m.busy = DM.mine.filter(x => x.execId === m.key).length; });
+return delay(demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: b.action === 'bulkAssign' ? '✅ Призначено ' + e.name + ': ' + n + ' заявок.' : '✅ Знято виконавця: ' + n + ' заявок.' })));
+}
+if (b.action === 'setMemberCities') {
+const m = DM.team.find(x => x.key === b.key); if (m) m.cities = (b.cities || []).slice();
+return delay(demoApi({ action: 'state', period: S.period }).then(r => Object.assign(r, { message: '✅ ' + (m ? m.name : '') + ': ' + (b.cities && b.cities.length ? 'міста — ' + b.cities.join(', ') : 'без прив’язки до міст') + '.' })));
 }
 if (b.action === 'addMember') {
 DM.team.push({ key: 'тел:' + b.phone.replace(/\D/g, ''), name: b.name, phone: b.phone, role: b.role, status: 'invited', busy: 0 });
@@ -523,7 +625,7 @@ for (let i = 0; i < n; i++) { const d = new Date(start); d.setDate(start.getDate
 const total = days.reduce((s, x) => s + x.l, 0);
 const stores = [['Аврора №7, м. Полтава', .26], ['Аврора №43, м. Полтава', .22], ['Аврора №111, м. Кременчук', .2], ['Аврора №289, м. Миргород', .17], ['Аврора №261, м. Лубни', .15]];
 return Promise.resolve({
-ok: true, user, period: { from, to }, team: DM.team, executors,
+ok: true, user, period: { from, to }, team: DM.team, executors, cityOptions: DM.cityOptions,
 now: {
 new: [
 { id: 44, store: 'Аврора №289, м. Миргород', addr: 'вул. Гоголя 12', region: 'Полтавська', date: '2026-12-21', liters: 600, urgent: true, comment: 'Заїзд з двору', hours: 'ПН - НД 7:00 - 18:00' },
