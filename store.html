@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Замовлення пального</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="nav.js"></script>
 <style>
 :root {
 --bg: var(--tg-theme-bg-color, #ffffff);
@@ -21,7 +22,7 @@ body { margin: 0; background: var(--bg2); color: var(--text); font: 16px/1.4 sys
 .top { background: var(--bg); padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
 .top h1 { font-size: 17px; margin: 0; font-weight: 650; }
 .top .addr { color: var(--hint); font-size: 13px; }
-.tabs { display: flex; background: var(--bg); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.tabs { display: flex; background: var(--bg); border-bottom: 1px solid var(--line); position: sticky; top: var(--navh, 0px); z-index: 5; }
 .tabs button { flex: 1; background: none; border: 0; padding: 12px 8px; font: inherit; color: var(--hint); border-bottom: 2px solid transparent; }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--btn); font-weight: 600; }
 .tabs .badge { background: var(--bad); color: #fff; border-radius: 9px; font-size: 11px; padding: 1px 6px; margin-left: 5px; }
@@ -70,8 +71,10 @@ textarea { resize: none; height: 64px; }
 </style>
 </head>
 <body>
+
 <div id="app"></div>
 <div class="toast" id="toast"></div>
+
 <script>
 const tg = window.Telegram && Telegram.WebApp;
 const $ = s => document.querySelector(s);
@@ -82,10 +85,16 @@ const MN = ['січня', 'лютого', 'березня', 'квітня', 'т�
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
 const API = params.get('u') || '';
+const AS = params.get('as') || '';            // супер-менеджер: ?as=store:<номер> — перегляд сторінки цього магазину
+const VIEW = !!AS;
+
 function fmtDate(ymd) { if (!ymd) return ''; const [y, m, d] = ymd.split('-').map(Number); const dt = new Date(y, m - 1, d); return WD[dt.getDay()] + ', ' + d + ' ' + MN[m - 1]; }
 function shortDate(ymd) { const [y, m, d] = ymd.split('-').map(Number); return d + '.' + String(m).padStart(2, '0'); }
-const S = { tab: 'new', data: null, err: null, liters: '', date: '', comment: '', busy: false, dup: null, rcv: null, loading: true };
+
+const S = { tab: VIEW ? 'my' : 'new', data: null, err: null, liters: '', date: '', comment: '', busy: false, dup: null, rcv: null, loading: true };
+
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
+
 // ---------- Запити ----------
 async function call(body) {
 if (DEMO) return demoApi(body);
@@ -93,7 +102,7 @@ if (!API) return { error: 'cfg', message: 'У посиланні немає ад
 const initData = tg && tg.initData;
 if (!initData) return { error: 'auth', message: 'Форму потрібно відкривати з Telegram — кнопкою в боті магазинів.' };
 try {
-const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: 'store', initData }, body)) });
+const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: 'store', initData }, body, VIEW ? { as: { t: 'store', id: AS.replace(/^store:/, '') } } : {})) });
 return await r.json();
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Перевірте інтернет і спробуйте ще раз.' }; }
 }
@@ -103,6 +112,8 @@ clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; },
 if (tg && tg.HapticFeedback) { try { warn ? tg.HapticFeedback.notificationOccurred('error') : tg.HapticFeedback.notificationOccurred('success'); } catch (e) { } }
 }
 function apply(r) {
+if (r.view && window.FuelNav) FuelNav.view(r.view);
+if (r.error === 'viewonly') { toast(r.message, true); return; }
 if (r.error) { S.err = r; S.data = null; }
 else if (r.orders) { S.data = r; S.err = null; }
 }
@@ -114,6 +125,7 @@ if (S.data && !S.date) S.date = defaultDate();
 draw();
 }
 function defaultDate() { const o = S.data.options; return o.todayOk ? o.today : (o.days[0] || o.next); }
+
 // ---------- Дії ----------
 async function submit(replace) {
 const o = S.data.options;
@@ -147,6 +159,7 @@ const r = await call({ action: 'receipt', ok: false, id, got: Number(got.replace
 if (r.ok === false) { toast(r.message, true); return; }
 apply(r); S.rcv = null; toast(r.message || 'Готово'); draw();
 }
+
 // ---------- Малювання ----------
 const STATUS = {
 'На схваленні': ['del', 'На схваленні офісу'], 'Не схвалено': ['bad', 'Не схвалено офісом'], 'Нове': ['new', 'Очікує підрядника'], 'Підтверджено': ['conf', 'Підтверджено'], 'Доставлено': ['del', 'Доставлено'],
@@ -188,7 +201,7 @@ o.days.map(x => '<button class="chip" data-date="' + x + '" aria-pressed="' + (S
 h += '<div class="card"><label class="f" for="comment">Коментар (необов’язково)</label><textarea id="comment" maxlength="300" placeholder="Напр.: заїзд з боку вул. Лісної">' + esc(S.comment) + '</textarea></div>';
 const lit = Number(S.liters);
 h += '<div class="card"><div class="sum"><span>Літри</span><b>' + (lit ? nf.format(lit) + ' л' : '—') + '</b></div><div class="sum"><span>Дата</span><b>' + esc(fmtDate(S.date)) + '</b></div></div>';
-h += '<button class="btn" id="send"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Відправляємо…' : 'Відправити замовлення') + '</button>';
+h += '<button class="btn" id="send"' + (S.busy || VIEW ? ' disabled' : '') + '>' + (VIEW ? 'Режим перегляду — відправка вимкнена' : S.busy ? 'Відправляємо…' : 'Відправити замовлення') + '</button>';
 return h;
 }
 function drawMy(d) {
@@ -208,6 +221,7 @@ if (S.rcv === o.id) a = '<label class="f">Скільки літрів факти
 '<textarea id="rcvCom" placeholder="Коментар (що не так)"></textarea><div style="height:8px"></div><div class="row"><button class="btn" data-rbad="' + o.id + '">Надіслати</button><button class="btn sec" data-rcancel="1">Назад</button></div>';
 else a = '<div class="row"><button class="btn" data-rok="' + o.id + '">✅ Отримали ' + nf.format(o.delivered) + ' л</button><button class="btn sec" data-rdis="' + o.id + '">Розбіжність</button></div>';
 }
+if (VIEW) a = '';
 return '<div class="card order"><div class="h"><b>№' + o.id + ' · ' + nf.format(o.liters) + ' л</b><span class="sp"></span><span class="st ' + st[0] + '">' + esc(st[1]) + '</span></div>' +
 '<div class="m">Доставка: ' + esc(fmtDate(o.date)) + '</div>' + m + (a ? '<div class="a">' + a + '</div>' : '') + '</div>';
 }).join('');
@@ -227,6 +241,7 @@ document.querySelectorAll('[data-rdis]').forEach(b => b.onclick = () => { S.rcv 
 document.querySelectorAll('[data-rbad]').forEach(b => b.onclick = () => receiptBad(Number(b.dataset.rbad)));
 document.querySelectorAll('[data-rcancel]').forEach(b => b.onclick = () => { S.rcv = null; draw(); });
 }
+
 // ---------- Демо (?demo): без Telegram і сервера ----------
 const DEMO_STATE = {
 ok: true, store: { id: '7', name: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10' }, user: { name: 'Оксана' },
@@ -244,9 +259,12 @@ const st = JSON.parse(JSON.stringify(window.__demo || DEMO_STATE)); window.__dem
 if (b.action === 'create') { const id = Math.max(...st.orders.map(o => o.id)) + 1; st.orders.unshift({ id, date: b.date, liters: b.liters, status: 'Нове', comment: b.comment, delivered: null, received: null, eta: '', contractor: '', reason: '', proposed: '' }); st.message = 'Замовлення №' + id + ' прийнято.'; }
 if (b.action === 'cancel') { st.orders.find(o => o.id === b.id).status = 'Скасовано'; st.message = 'Замовлення скасовано.'; }
 if (b.action === 'receipt') { const o = st.orders.find(x => x.id === b.id); o.status = b.ok ? 'Прийнято' : 'Розбіжність'; o.received = b.ok ? o.delivered : b.got; st.message = 'Дякуємо!'; }
+if (VIEW) st.view = { ro: true, label: st.store.name };
 window.__demo = st;
 return Promise.resolve(JSON.parse(JSON.stringify(st)));
 }
+
+if (VIEW && window.FuelNav) FuelNav.init({ page: 'store' });
 refresh();
 </script>
 </body>
