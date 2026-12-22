@@ -134,7 +134,7 @@ const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Num
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
 const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
-const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, fReg: '', fCity: '', fFree: false, cityEdit: null };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, selN: {}, nReg: '', nCity: '', fReg: '', fCity: '', fFree: false, cityEdit: null };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 async function call(body) {
@@ -199,7 +199,7 @@ document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
 document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeMember(b.dataset.rm, b.dataset.name, b));
 const add = $('#addm'); if (add) add.onclick = addMember;
-bindBulk();
+bindBulk(); bindTake();
 bindChart();
 }
 
@@ -233,8 +233,12 @@ const vis = bulkOrders(d);
 h += vis.length ? vis.map(o => ordCard(o, 'mine', (VIEW ? '' : '<label class="opt sel"><input type="checkbox" data-sel="' + o.id + '"' + (S.sel[o.id] ? ' checked' : '') + '> Обрати для масового призначення</label>') + execSelect(o, d.executors))).join('')
 : '<div class="card empty">' + (d.now.mine.length ? 'За цим фільтром заявок немає' : 'Підтверджених заявок немає') + '</div>';
 if (!VIEW) h += drawBulkBar(d);
-h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>📥 Нові заявки</h2><div class="cap">Взяти чи відмовитись — кнопками в боті.</div></div>';
-h += d.now.new.length ? d.now.new.map(o => ordCard(o, 'new')).join('') : '<div class="card empty">Нових заявок немає 👌</div>';
+h += '<div class="card" style="background:none;padding:0 2px;margin-bottom:6px"><h2>📥 Нові заявки</h2><div class="cap">' + (VIEW ? 'Режим перегляду.' : 'Оберіть заявки галочками й прийміть одним кліком — або прийміть усі. Відмовитись від заявки можна кнопкою в боті.') + '</div></div>';
+if (d.now.new.length && !VIEW) h += drawTakeFilters(d);
+const nv = takeOrders(d);
+h += nv.length ? nv.map(o => ordCard(o, 'new', VIEW ? '' : '<label class="opt sel"><input type="checkbox" data-seln="' + o.id + '"' + (S.selN[o.id] ? ' checked' : '') + '> Обрати для прийняття</label>')).join('')
+: '<div class="card empty">' + (d.now.new.length ? 'За цим фільтром заявок немає' : 'Нових заявок немає 👌') + '</div>';
+if (!VIEW) h += drawTakeBar(d);
 return h;
 }
 // ---------- Масове делегування ----------
@@ -266,6 +270,46 @@ return '<div class="card bulk"><b>Обрано: ' + ids.length + ' · ' + nf.for
 '<div class="row"><button class="btn" id="bulk-go">👷 Призначити обраним</button><button class="btn ghost" id="bulk-off">🚫 Зняти виконавця</button></div></div>';
 }
 function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+// ---------- Прийняття нових заявок (вибірково або всі) ----------
+function takeOrders(d) { return d.now.new.filter(o => (!S.nReg || o.region === S.nReg) && (!S.nCity || o.city === S.nCity)); }
+function selNew(d) { return d.now.new.filter(o => S.selN[o.id]).map(o => o.id); }
+function pruneSelN() { const vis = new Set(takeOrders(S.data).map(o => String(o.id))); Object.keys(S.selN).forEach(id => { if (!vis.has(id)) delete S.selN[id]; }); }
+function drawTakeFilters(d) {
+const all = d.now.new;
+const regs = [...new Set(all.map(o => o.region).filter(Boolean))].sort();
+const cities = [...new Set(all.filter(o => !S.nReg || o.region === S.nReg).map(o => o.city).filter(Boolean))].sort();
+const vis = takeOrders(d);
+const opt = (v, cur, any) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v || any) + '</option>';
+return '<div class="card"><div class="flt"><select id="n-reg" aria-label="Область">' + opt('', S.nReg, 'Усі області') + regs.map(x => opt(x, S.nReg)).join('') + '</select>' +
+'<select id="n-city" aria-label="Місто">' + opt('', S.nCity, 'Усі міста') + cities.map(x => opt(x, S.nCity)).join('') + '</select></div>' +
+'<div class="row"><button class="btn ghost" id="nsel-all"' + (vis.length ? '' : ' disabled') + '>☑️ Обрати всі за фільтром (' + vis.length + ')</button><button class="btn ghost" id="nsel-none"' + (selNew(d).length ? '' : ' disabled') + '>Зняти вибір</button></div></div>';
+}
+function drawTakeBar(d) {
+const vis = takeOrders(d), ids = selNew(d);
+if (!vis.length) return '';
+const liters = a => nf.format(a.reduce((s, o) => s + o.liters, 0));
+const chosen = d.now.new.filter(o => S.selN[o.id]);
+return '<div class="card bulk">' + (ids.length ? '<b>Обрано: ' + ids.length + ' · ' + liters(chosen) + ' л</b><div class="row"><button class="btn" id="take-sel">✅ Прийняти обрані (' + ids.length + ')</button></div>' : '') +
+'<div class="row"><button class="btn ' + (ids.length ? 'ghost' : '') + '" id="take-all">✅ Прийняти ' + (S.nReg || S.nCity ? 'всі за фільтром' : 'всі') + ' (' + vis.length + ' · ' + liters(vis) + ' л)</button></div></div>';
+}
+async function takeNew(ids, btn) {
+if (S.busy || !ids.length) return;
+if (!(await confirmAsk('Прийняти заявок: ' + ids.length + '? Магазини отримають підтвердження в Telegram.'))) return;
+S.busy = true; btn.disabled = true;
+const r = await call({ action: 'takeOrders', ids });
+S.busy = false;
+if (take(r)) { S.selN = {}; haptic(r.warn ? 'warning' : 'success'); }
+window.scrollTo(0, 0); draw();
+}
+function bindTake() {
+document.querySelectorAll('[data-seln]').forEach(c => c.onchange = () => { if (c.checked) S.selN[c.dataset.seln] = 1; else delete S.selN[c.dataset.seln]; keepScroll(draw); });
+const fr = $('#n-reg'); if (fr) fr.onchange = () => { S.nReg = fr.value; S.nCity = ''; pruneSelN(); keepScroll(draw); };
+const fc = $('#n-city'); if (fc) fc.onchange = () => { S.nCity = fc.value; pruneSelN(); keepScroll(draw); };
+const sa = $('#nsel-all'); if (sa) sa.onclick = () => { takeOrders(S.data).forEach(o => { S.selN[o.id] = 1; }); keepScroll(draw); };
+const sn = $('#nsel-none'); if (sn) sn.onclick = () => { S.selN = {}; keepScroll(draw); };
+const ts = $('#take-sel'); if (ts) ts.onclick = () => takeNew(selNew(S.data), ts);
+const ta = $('#take-all'); if (ta) ta.onclick = () => takeNew(takeOrders(S.data).map(o => o.id), ta);
+}
 function pruneSel() { const vis = new Set(bulkOrders(S.data).map(o => String(o.id))); Object.keys(S.sel).forEach(id => { if (!vis.has(id)) delete S.sel[id]; }); }
 function bindBulk() {
 document.querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { if (c.checked) S.sel[c.dataset.sel] = 1; else delete S.sel[c.dataset.sel]; keepScroll(draw); });
@@ -519,6 +563,7 @@ const show = ev => { const x = days[r.dataset.i]; tip.innerHTML = '<b>' + esc(fm
 r.onmousemove = show; r.ontouchstart = show; r.onmouseleave = () => tip.style.display = 'none'; r.ontouchend = () => setTimeout(() => tip.style.display = 'none', 1200);
 });
 }
+
 // ---------- Демо (?demo, ?demo&role=worker, ?demo&order=41) ----------
 const DM = {
 team: [
