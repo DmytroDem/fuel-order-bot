@@ -6,6 +6,7 @@
 <title>Замовлення пального</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
+<script src="busy.js"></script>
 <script src="qa.js"></script>
 <style>
 :root {
@@ -98,7 +99,7 @@ const S = { tab: VIEW ? 'my' : (TABQ === 'q' ? 'q' : TABQ === 'orders' || params
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 // ---------- Запити ----------
-async function call(body) {
+async function callRaw(body) {
 if (DEMO) return demoApi(body);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте форму кнопкою в боті.' };
 const initData = tg && tg.initData;
@@ -108,6 +109,7 @@ const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type
 return await r.json();
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Перевірте інтернет і спробуйте ще раз.' }; }
 }
+const call = Busy.wrap(callRaw); // годинник «Завантажуємо…/Зберігаємо…» на час запиту
 function toast(msg, warn) {
 const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (warn ? ' warn' : ''); t.style.display = 'block';
 clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, 4200);
