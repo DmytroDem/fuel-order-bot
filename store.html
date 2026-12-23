@@ -6,6 +6,7 @@
 <title>Замовлення пального</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
+<script src="qa.js"></script>
 <style>
 :root {
 --bg: var(--tg-theme-bg-color, #ffffff);
@@ -91,7 +92,8 @@ const VIEW = !!AS;
 function fmtDate(ymd) { if (!ymd) return ''; const [y, m, d] = ymd.split('-').map(Number); const dt = new Date(y, m - 1, d); return WD[dt.getDay()] + ', ' + d + ' ' + MN[m - 1]; }
 function shortDate(ymd) { const [y, m, d] = ymd.split('-').map(Number); return d + '.' + String(m).padStart(2, '0'); }
 
-const S = { tab: VIEW ? 'my' : 'new', data: null, err: null, liters: '', date: '', comment: '', busy: false, dup: null, rcv: null, loading: true };
+const TABQ = params.get('tab');
+const S = { tab: VIEW ? 'my' : (TABQ === 'q' ? 'q' : TABQ === 'orders' || params.get('order') ? 'my' : 'new'), data: null, err: null, liters: '', date: '', comment: '', busy: false, dup: null, rcv: null, loading: true };
 
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
@@ -122,6 +124,11 @@ S.loading = true; draw();
 apply(await call({ action: 'state' }));
 S.loading = false;
 if (S.data && !S.date) S.date = defaultDate();
+if (S.data && !VIEW) {
+QA.setup({ call, toast, redraw: draw });
+await QA.load();
+if (params.get('q') && !S.qOpened) { S.qOpened = true; await QA.focus(params.get('q')); S.tab = 'q'; }
+}
 draw();
 }
 function defaultDate() { const o = S.data.options; return o.todayOk ? o.today : (o.days[0] || o.next); }
@@ -198,8 +205,9 @@ const d = S.data;
 const open = d.orders.filter(o => o.status === 'Доставлено').length;
 let h = '<div class="top"><h1>' + esc(d.store.name) + '</h1><div class="addr">' + esc(d.store.addr) + '</div></div>' +
 '<div class="tabs" role="tablist"><button role="tab" aria-selected="' + (S.tab === 'new') + '" data-tab="new">Нове замовлення</button>' +
-'<button role="tab" aria-selected="' + (S.tab === 'my') + '" data-tab="my">Мої замовлення' + (open ? '<span class="badge">' + open + '</span>' : '') + '</button></div><main>';
-h += S.tab === 'new' ? drawNew(d) : drawMy(d);
+'<button role="tab" aria-selected="' + (S.tab === 'my') + '" data-tab="my">Мої замовлення' + (open ? '<span class="badge">' + open + '</span>' : '') + '</button>' +
+(VIEW ? '' : '<button role="tab" aria-selected="' + (S.tab === 'q') + '" data-tab="q">Питання' + (QA.badge() ? '<span class="badge">' + QA.badge() + '</span>' : '') + '</button>') + '</div><main>';
+h += S.tab === 'new' ? drawNew(d) : S.tab === 'q' ? QA.html() : drawMy(d);
 h += '</main>';
 el.innerHTML = h;
 bind();
@@ -246,7 +254,7 @@ a = '<label class="f">Літри</label><input id="eLit" type="number" inputmode
 '<label class="f">Коментар</label><textarea id="eCom" maxlength="300">' + esc(e.comment) + '</textarea><div style="height:8px"></div>' +
 '<div class="row"><button class="btn" id="eSave"' + (S.busy ? ' disabled' : '') + '>Зберегти</button><button class="btn sec" id="eCancel">Назад</button></div>';
 }
-if (o.status === 'Підтверджено') a = '<div class="hint">Підрядник уже взяв заявку. Змінити — через питання в боті (офіс).</div>';
+if (o.status === 'Підтверджено') a = '<div class="hint">Підрядник уже взяв заявку. Змінити її можна лише через офіс.</div><div style="height:8px"></div><button class="btn sec" data-ask="' + o.id + '">💬 Запитати офіс про №' + o.id + '</button>';
 if (o.status === 'Доставлено') {
 if (S.rcv === o.id) a = '<label class="f">Скільки літрів фактично отримано?</label><input id="rcvGot" type="number" inputmode="decimal" placeholder="Напр. ' + (o.delivered || 0) + '"><div style="height:8px"></div>' +
 '<textarea id="rcvCom" placeholder="Коментар (що не так)"></textarea><div style="height:8px"></div><div class="row"><button class="btn" data-rbad="' + o.id + '">Надіслати</button><button class="btn sec" data-rcancel="1">Назад</button></div>';
@@ -258,7 +266,8 @@ return '<div class="card order"><div class="h"><b>№' + o.id + ' · ' + nf.form
 }).join('');
 }
 function bind() {
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.dup = null; draw(); });
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => { S.tab = b.dataset.tab; S.dup = null; if (S.tab === 'q') { draw(); await QA.load(); } draw(); });
+if (S.tab === 'q') QA.bind();
 const li = $('#liters'); if (li) li.oninput = () => { S.liters = li.value; S.dup = null; };
 const cm = $('#comment'); if (cm) cm.oninput = () => { S.comment = cm.value; };
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const v = Number(b.dataset.add); S.liters = v ? String((Number(S.liters) || 0) + v) : ''; S.dup = null; draw(); });
@@ -273,6 +282,7 @@ const ec = $('#eCom'); if (ec) ec.oninput = () => { S.edit.comment = ec.value; }
 document.querySelectorAll('[data-edate]').forEach(b => b.onclick = () => { S.edit.date = b.dataset.edate; draw(); });
 const es = $('#eSave'); if (es) es.onclick = saveEdit;
 const ex = $('#eCancel'); if (ex) ex.onclick = () => { S.edit = null; draw(); };
+document.querySelectorAll('[data-ask]').forEach(b => b.onclick = async () => { await QA.forOrder(b.dataset.ask); S.tab = 'q'; draw(); });
 document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => cancelOrder(Number(b.dataset.cancel)));
 document.querySelectorAll('[data-rok]').forEach(b => b.onclick = () => receiptOk(Number(b.dataset.rok)));
 document.querySelectorAll('[data-rdis]').forEach(b => b.onclick = () => { S.rcv = Number(b.dataset.rdis); draw(); });
@@ -294,6 +304,7 @@ orders: [
 };
 function demoApi(b) {
 const st = JSON.parse(JSON.stringify(window.__demo || DEMO_STATE)); window.__demo = st;
+if (b.action === 'qState') return Promise.resolve({ ok: true, asker: true, threads: [{ id: 5, status: 'Є відповідь', wait: false, closed: false, order: 41, store: 'Аврора №7, м. Полтава', from: 'Оксана', fromRole: 'ТТ', to: 'Офіс', last: '21.12.2026 09:40', msgs: [{ name: 'Оксана', role: 'ТТ', at: '21.12.2026 09:12', text: 'Коли привезуть пальне?', mine: true }, { name: 'Адмін Іван', role: 'Адмін', at: '21.12.2026 09:40', text: 'Сьогодні до 15:00.', mine: false }] }], orders: [{ id: 41, label: '№41 · 21.12 · 800 л' }, { id: 40, label: '№40 · 22.12 · 500 л' }], targets: [{ k: 'O', label: 'Офіс' }, { k: 'T', label: 'ТМ: Тарас' }] });
 if (b.action === 'create') { const id = Math.max(...st.orders.map(o => o.id)) + 1; st.orders.unshift({ id, date: b.date, liters: b.liters, status: 'Нове', comment: b.comment, delivered: null, received: null, eta: '', contractor: '', reason: '', proposed: '' }); st.message = 'Замовлення №' + id + ' прийнято.'; }
 if (b.action === 'edit') { const o = st.orders.find(x => x.id === b.id); if (b.liters !== undefined) o.liters = b.liters; if (b.date !== undefined) o.date = b.date; if (b.comment !== undefined) o.comment = b.comment; st.message = 'Заявку №' + b.id + ' змінено.'; }
 if (b.action === 'cancel') { st.orders.find(o => o.id === b.id).status = 'Скасовано'; st.message = 'Замовлення скасовано.'; }
