@@ -2,7 +2,7 @@
 Читання — «Завантажуємо…» (екран не блокується), дії — «Зберігаємо…» (повторні тапи блокуються).
 Підключення: <script src="busy.js"></script>, далі у сторінці: const call = Busy.wrap(callRaw); */
 (function () {
-var READS = /^(state|qState|fuelState|stats|nav|order|oEligible|oCities)$/;
+var READS = /^(state|qState|fuelState|stats|nav|order|oEligible|oCities|webLink|export)$/;
 var CSS = '' +
 '#busyBar{position:fixed;left:0;right:0;top:0;height:3px;z-index:9998;overflow:hidden;display:none;background:rgba(128,128,128,.18)}' +
 '#busyBar i{position:absolute;top:0;bottom:0;width:38%;background:var(--btn,#257de0);border-radius:2px;animation:busyRun 1.1s ease-in-out infinite}' +
