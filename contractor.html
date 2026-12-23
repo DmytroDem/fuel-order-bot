@@ -199,6 +199,7 @@ document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
 document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeMember(b.dataset.rm, b.dataset.name, b));
 const add = $('#addm'); if (add) add.onclick = addMember;
+document.querySelectorAll('[data-invlink]').forEach(b => b.onclick = () => shareInvite(b.dataset.invlink));
 bindBulk(); bindTake();
 bindChart();
 }
@@ -356,11 +357,12 @@ const canRm = !VIEW && m.role !== 'owner' && !m.me && (m.role === 'worker' || me
 return (S.cityEdit === m.key ? drawCityEdit(d, m) : '') + '<div class="mem"><div class="who"><b>' + esc(m.name) + (m.me ? ' (ви)' : '') + '</b><span>' + ROLE_L[m.role] + ' · <a class="lnk" href="tel:' + esc(m.phone) + '">' + esc(m.phone) + '</a>' +
 (m.busy ? ' · заявок: ' + m.busy : '') + (m.role !== 'owner' ? '<br>🏙 ' + (m.cities && m.cities.length ? esc(m.cities.join(', ')) : 'усі міста') : '') + '</span></div>' +
 (!VIEW && m.role !== 'owner' ? '<button class="btn ghost" data-cities="' + esc(m.key) + '" aria-label="Міста: ' + esc(m.name) + '">🏙</button>' : '') +
+(m.status === 'invited' && m.link && !VIEW ? '<button class="btn ghost" data-invlink="' + esc(m.key) + '" aria-label="Надіслати посилання: ' + esc(m.name) + '">🔗</button>' : '') +
 (m.status === 'invited' ? '<span class="tag wait">ще не зайшов у бот</span>' : '<span class="tag good">у боті</span>') +
 (canRm ? '<button class="btn danger" data-rm="' + esc(m.key) + '" data-name="' + esc(m.name) + '" aria-label="Прибрати ' + esc(m.name) + '">✕</button>' : '') + '</div>';
 }).join('') + '</div>';
 if (VIEW) return h;
-h += '<div class="card"><h2>Додати людину</h2><div class="cap">Після додавання людина відкриває бот підрядників і натискає «📱 Увійти за номером телефону» — доступ відкривається одразу, без офісу.</div>' +
+h += '<div class="card"><h2>Додати людину</h2><div class="cap">Доступ відкривається одразу, без погодження офісу. Людина або натискає «📱 Увійти за номером телефону» в боті підрядників, або відкриває ваше персональне посилання (кнопка 🔗 біля неї, воно працює, навіть якщо номер у Telegram інший). Посилання також приходить вам у бот.</div>' +
 '<div class="form"><input id="m-name" placeholder="ПІБ" autocomplete="name"><input id="m-phone" type="tel" placeholder="Телефон, напр. 067 123 45 67" autocomplete="tel">' +
 '<select id="m-role"><option value="worker">Робітник — виконує призначені заявки</option>' + (me.owner ? '<option value="trust">Довірена особа — керує, як керівник</option>' : '') + '</select>' +
 '<button class="btn" id="addm">Додати</button></div></div>';
@@ -535,6 +537,14 @@ const r = await call({ action: 'addMember', name, phone, role });
 take(r); draw();
 if (r.warn) { $('#m-name').value = name; $('#m-phone').value = phone; }
 }
+function shareInvite(key) {
+const m = S.data.team.find(x => x.key === key); if (!m || !m.link) return;
+const text = m.name + ', запрошую вас у команду підрядника в боті заявок на пальне. Відкрийте посилання й натисніть «Почати»:';
+const url = 'https://t.me/share/url?url=' + encodeURIComponent(m.link) + '&text=' + encodeURIComponent(text);
+if (tg && tg.openTelegramLink && tg.initData) { try { tg.openTelegramLink(url); return; } catch (e) { } }
+if (navigator.clipboard) navigator.clipboard.writeText(m.link).then(() => { S.msg = { text: 'Посилання скопійовано — надішліть його людині.', warn: false }; draw(); }, () => window.open(url, '_blank'));
+else window.open(url, '_blank');
+}
 async function removeMember(key, name, btn) {
 if (!(await confirmAsk('Прибрати ' + name + ' з команди? Його незавершені заявки залишаться без виконавця.'))) return;
 btn.disabled = true;
@@ -571,7 +581,7 @@ team: [
 { key: '2102', name: 'Коваль Марія', phone: '+380673333333', role: 'trust', status: 'active', busy: 0, cities: [] },
 { key: '2101', name: 'Петро Сидоренко', phone: '+380672222222', role: 'worker', status: 'active', busy: 1, cities: ['Полтава', 'Лубни'] },
 { key: '2103', name: 'Олексій Кременчуцький', phone: '+380674444444', role: 'worker', status: 'active', busy: 0, cities: ['Кременчук', 'Миргород'] },
-{ key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0, cities: [] }
+{ key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0, cities: [], link: 'https://t.me/kanistra_partner_bot?start=i380677777777abcdef123456' }
 ],
 mine: [
 { id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
