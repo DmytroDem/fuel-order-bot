@@ -2,11 +2,14 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Каністра · офіс</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
 <script src="busy.js"></script>
+<script src="web.js"></script>
+<script src="xl.js"></script>
 <script src="qa.js"></script>
 <style>
 :root {
@@ -90,14 +93,19 @@ if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 async function callRaw(body) {
 if (DEMO) return demoApi(body);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте його кнопкою в боті.' };
+await Web.ready; // у браузері: спершу обмін одноразового ключа на сесію
 const initData = tg && tg.initData;
-if (!initData) return { error: 'auth', message: 'Застосунок потрібно відкривати з Telegram — кнопкою в боті.' };
+const session = initData ? '' : Web.session();
+if (!initData && !session) return { error: 'auth', message: Web.noAuth() };
 try {
-const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: 'store', initData }, body)) });
-return await r.json();
+const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: 'store', initData, session }, body)) });
+const j = await r.json();
+if (session && j && j.error === 'auth') Web.expired();
+return j;
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
 }
 const call = Busy.wrap(callRaw); // годинник «Завантажуємо…/Зберігаємо…» на час запиту
+Web.mount(call); // «Відкрити в браузері» / «Вийти»
 function toast(msg, warn) {
 const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (warn ? ' warn' : ''); t.style.display = 'block';
 clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, 4800);
@@ -156,7 +164,7 @@ const tabs = tm ? [['q', 'Питання', qb]] : [['ov', 'Огляд', 0], ['ap
 .concat(d.me.canManage ? [['mgr', 'Менеджери', 0]] : []).concat([['q', 'Питання', qb]]);
 if (!tabs.some(t => t[0] === S.tab)) S.tab = tabs[0][0];
 let body = '';
-if (S.tab === 'q') body = QA.html();
+if (S.tab === 'q') body = (tm ? Xl.html('Заявки ваших магазинів за період.') : '') + QA.html();
 else if (S.tab === 'ov') body = drawOv(d);
 else if (S.tab === 'appr') body = drawAppr(d);
 else if (S.tab === 'disc') body = drawDisc(d);
@@ -175,6 +183,7 @@ let h = '<div class="kpis">' + k(d.counts.today, 'Заявок на сьогод
 h += '<div class="card"><div class="h"><b>📊 Дашборд</b></div><div class="m">Графіки, підрядники, час відповіді, експорт.</div><div class="row"><button class="btn sec" id="dash">Відкрити дашборд</button></div></div>';
 h += '<div class="card"><h2>Сьогодні, ' + esc(fmtDate(d.today)) + '</h2>' + (d.todayRows.length ? '' : '<div class="empty" style="padding:12px">Заявок на сьогодні немає</div>') + '</div>';
 h += d.todayRows.map(o => orderCard(o)).join('');
+h += Xl.html('Усі заявки за період із підсумком по підрядниках.');
 return h;
 }
 function drawAppr(d) {
@@ -253,6 +262,7 @@ function bind() {
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => { S.tab = b.dataset.tab; S.assign = null; if (S.tab !== 'firms') S.firm = null; draw(); if (S.tab === 'q') { await QA.load(); draw(); } });
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.tab = b.dataset.go; draw(); });
 if (S.tab === 'q') QA.bind();
+if (S.tab === 'ov' || (S.tab === 'q' && S.data && S.data.role === 'tm')) Xl.bind({ call, toast, redraw: draw, demo: DEMO });
 const dash = $('#dash'); if (dash) dash.onclick = () => { const q = new URLSearchParams(location.search); q.delete('tab'); q.delete('q'); location.href = 'index.html?' + q.toString(); };
 document.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => act({ action: 'oApprove', id: Number(b.dataset.ap), ok: true }, 'Схвалити заявку №' + b.dataset.ap + '? Вона піде підрядникам.'));
 document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => act({ action: 'oApprove', id: Number(b.dataset.no), ok: false }, 'Не схвалювати заявку №' + b.dataset.no + '? Магазин отримає повідомлення.'));
