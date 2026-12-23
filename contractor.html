@@ -6,6 +6,7 @@
 <title>Кабінет підрядника</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
+<script src="busy.js"></script>
 <script src="qa.js"></script>
 <style>
 :root {
@@ -138,7 +139,7 @@ const ROLE_L = { owner: 'керівник', trust: 'довірена особа'
 const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: ['now', 'team', 'res', 'fuel', 'q', 'done'].indexOf(params.get('tab')) >= 0 ? params.get('tab') : 'now', period: 'month', fuel: null, data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, selN: {}, nReg: '', nCity: '', fReg: '', fCity: '', fFree: false, cityEdit: null };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
-async function call(body) {
+async function callRaw(body) {
 if (DEMO) return demoApi(body).then(r => (VIEW && r && r.user && !r.view) ? Object.assign(r, { view: { ro: true, label: 'ФОП Коваль · ' + r.user.name } }) : r);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте кабінет кнопкою в боті.' };
 const initData = tg && tg.initData;
@@ -148,6 +149,7 @@ const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type
 return await r.json();
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
 }
+const call = Busy.wrap(callRaw); // годинник «Завантажуємо…/Зберігаємо…» на час запиту
 function take(r) { // відповідь з повним станом кабінету
 if (r.error) { S.msg = { text: r.message, warn: true }; return false; }
 if (r.user && r.now) S.data = r;
