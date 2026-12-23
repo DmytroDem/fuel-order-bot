@@ -318,6 +318,13 @@ return Promise.resolve(JSON.parse(JSON.stringify(st)));
 }
 
 if (VIEW && window.FuelNav) FuelNav.init({ page: 'store' });
+if (!DEMO && !VIEW) { // «📖 Відео-інструкція»: бот надішле відео за роллю в чат
+  const gb = document.createElement('div');
+  gb.style.cssText = 'text-align:center;font-size:12.5px;padding:6px 12px 74px';
+  gb.innerHTML = '<button style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">📖 Відео-інструкція</button>';
+  gb.firstChild.onclick = async () => { const r = await call({ action: 'guide' }); toast((r && r.message) || 'Готово', !(r && r.ok)); };
+  document.body.appendChild(gb);
+}
 refresh();
 </script>
 </body>
