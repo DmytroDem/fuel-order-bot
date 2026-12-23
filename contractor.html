@@ -6,6 +6,7 @@
 <title>Кабінет підрядника</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
+<script src="qa.js"></script>
 <style>
 :root {
 --bg: var(--tg-theme-bg-color, #ffffff);
@@ -134,7 +135,7 @@ const fmtDate = y => { if (!y) return ''; const [Y, m, d] = y.split('-').map(Num
 const dm = y => y.slice(8) + '.' + y.slice(5, 7);
 const PERIODS = [['today', 'Сьогодні'], ['week', 'Тиждень'], ['month', 'Місяць'], ['prev', 'Минулий місяць']];
 const ROLE_L = { owner: 'керівник', trust: 'довірена особа', worker: 'робітник' };
-const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: 'now', period: 'month', data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, selN: {}, nReg: '', nCity: '', fReg: '', fCity: '', fFree: false, cityEdit: null };
+const S = { view: params.get('order') ? 'order' : 'main', orderId: params.get('order'), tab: ['now', 'team', 'res', 'fuel', 'q', 'done'].indexOf(params.get('tab')) >= 0 ? params.get('tab') : 'now', period: 'month', fuel: null, data: null, order: null, err: null, loading: true, msg: null, busy: false, panel: null, f: {}, sel: {}, selN: {}, nReg: '', nCity: '', fReg: '', fCity: '', fFree: false, cityEdit: null };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
 async function call(body) {
@@ -159,6 +160,19 @@ const r = S.view === 'order' ? await call({ action: 'order', id: S.orderId }) : 
 if (r.view && window.FuelNav) FuelNav.view(r.view);
 if (r.error) { S.err = r; } else { S.err = null; if (S.view === 'order') S.order = r; else S.data = r; }
 S.loading = false; draw();
+if (!VIEW && S.view === 'main' && !S.qInit && S.data) {
+S.qInit = true;
+QA.setup({ call, toast: (t, w) => { S.msg = { text: t, warn: !!w }; draw(); window.scrollTo(0, 0); }, redraw: draw });
+await QA.load();
+if (params.get('q')) { await QA.focus(params.get('q')); S.tab = 'q'; }
+draw();
+}
+if (S.tab === 'fuel' && S.view === 'main' && !VIEW && !S.fuel) loadFuel();
+}
+async function loadFuel() {
+const r = await call({ action: 'fuelState', period: S.period });
+if (r && r.ok) S.fuel = r; else S.msg = { text: (r && r.message) || 'Не вдалося завантажити паливо.', warn: true };
+draw();
 }
 function confirmAsk(text) {
 return new Promise(res => { if (tg && tg.showConfirm && !DEMO) { try { return tg.showConfirm(text, ok => res(!!ok)); } catch (e) { } } res(window.confirm(text)); });
@@ -185,15 +199,22 @@ return;
 if (S.view === 'order') { toBack(true); el.innerHTML = drawOrder(S.order); bindOrder(); return; }
 const d = S.data;
 const worker = d.user.role === 'worker';
-const tabs = worker ? [['now', 'Мої заявки', d.now.mine.length], ['done', 'Виконано', 0]]
-: [['now', 'Зараз', d.now.new.length], ['team', 'Команда', d.team.filter(m => m.status === 'invited').length], ['res', 'Результати', 0]];
+const qb = VIEW ? 0 : QA.badge();
+const tabs = worker ? [['now', 'Мої заявки', d.now.mine.length], ['done', 'Виконано', 0]].concat(VIEW ? [] : [['q', 'Питання', qb]])
+: [['now', 'Зараз', d.now.new.length], ['team', 'Команда', d.team.filter(m => m.status === 'invited').length], ['fuel', 'Паливо', 0], ['res', 'Звіт', 0]].concat(VIEW ? [] : [['q', 'Питання', qb]]);
 if (!tabs.some(t => t[0] === S.tab)) S.tab = 'now';
 el.innerHTML = '<div class="top"><h1>' + esc(d.user.company || d.user.name) + '</h1><div class="sub">' + esc(d.user.name) + ' · ' +
 (worker ? 'робітник' : d.user.owner ? 'керівник' : 'довірена особа') + (d.user.areas && !worker ? ' · ' + esc(d.user.areas) : '') + '</div></div>' +
 '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" aria-selected="' + (S.tab === t[0]) + '" data-tab="' + t[0] + '">' + t[1] + (t[2] ? '<span class="badge">' + t[2] + '</span>' : '') + '</button>').join('') + '</div><main>' +
 (S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + '">' + esc(S.msg.text) + '</div>' : '') +
-(worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d)) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : drawRes(d)) + '</main>';
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.msg = null; draw(); });
+(S.tab === 'q' ? QA.html() : worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d)) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : S.tab === 'fuel' ? drawFuel(d) : drawRes(d)) + '</main>';
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
+S.tab = b.dataset.tab; S.msg = null; draw();
+if (S.tab === 'q') { await QA.load(); draw(); }
+if (S.tab === 'fuel' && !S.fuel) loadFuel();
+});
+if (S.tab === 'q') QA.bind();
+if (S.tab === 'fuel') bindFuel();
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; load(); });
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(b.dataset.open, b.dataset.act));
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
@@ -290,19 +311,22 @@ const vis = takeOrders(d), ids = selNew(d);
 if (!vis.length) return '';
 const liters = a => nf.format(a.reduce((s, o) => s + o.liters, 0));
 const chosen = d.now.new.filter(o => S.selN[o.id]);
-return '<div class="card bulk">' + (ids.length ? '<b>Обрано: ' + ids.length + ' · ' + liters(chosen) + ' л</b><div class="row"><button class="btn" id="take-sel">✅ Прийняти обрані (' + ids.length + ')</button></div>' : '') +
+const etaSel = '<div class="row" style="margin-top:0"><span class="unit">🕒 Час доставки:</span><select id="take-eta" aria-label="Орієнтовний час доставки"><option value="">не вказувати</option>' +
+((d.opts && d.opts.eta) || []).map(x => '<option value="' + esc(x) + '"' + (S.takeEta === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div>';
+return '<div class="card bulk">' + etaSel + (ids.length ? '<b>Обрано: ' + ids.length + ' · ' + liters(chosen) + ' л</b><div class="row"><button class="btn" id="take-sel">✅ Прийняти обрані (' + ids.length + ')</button></div>' : '') +
 '<div class="row"><button class="btn ' + (ids.length ? 'ghost' : '') + '" id="take-all">✅ Прийняти ' + (S.nReg || S.nCity ? 'всі за фільтром' : 'всі') + ' (' + vis.length + ' · ' + liters(vis) + ' л)</button></div></div>';
 }
 async function takeNew(ids, btn) {
 if (S.busy || !ids.length) return;
 if (!(await confirmAsk('Прийняти заявок: ' + ids.length + '? Магазини отримають підтвердження в Telegram.'))) return;
 S.busy = true; btn.disabled = true;
-const r = await call({ action: 'takeOrders', ids });
+const r = await call({ action: 'takeOrders', ids, eta: S.takeEta || '' });
 S.busy = false;
 if (take(r)) { S.selN = {}; haptic(r.warn ? 'warning' : 'success'); }
 window.scrollTo(0, 0); draw();
 }
 function bindTake() {
+const te = $('#take-eta'); if (te) te.onchange = () => { S.takeEta = te.value; };
 document.querySelectorAll('[data-seln]').forEach(c => c.onchange = () => { if (c.checked) S.selN[c.dataset.seln] = 1; else delete S.selN[c.dataset.seln]; keepScroll(draw); });
 const fr = $('#n-reg'); if (fr) fr.onchange = () => { S.nReg = fr.value; S.nCity = ''; pruneSelN(); keepScroll(draw); };
 const fc = $('#n-city'); if (fc) fc.onchange = () => { S.nCity = fc.value; pruneSelN(); keepScroll(draw); };
@@ -389,6 +413,49 @@ let h = '<div class="kpis"><div class="kpi wide"><div class="v">' + nf.format(l)
 h += d.done.length ? d.done.map(o => ordCard(o, 'done')).join('') : '<div class="card empty">Ще немає виконаних заявок</div>';
 return h;
 }
+function drawFuel(d) {
+const f = S.fuel;
+if (!f) return '<div class="empty">Завантаження…</div>';
+const st = f.stats, diff = st.diff;
+S.ff = S.ff || { date: f.today, liters: '', sum: '', azs: '' };
+let h = '<div class="card"><h2>⛽ Нова заправка з картки</h2><div class="cap">Лише текст — фото чека не потрібне.</div><div class="panel" style="border:0;margin:0;padding:0">' +
+'<label class="lbl" for="ff-date">Дата</label><input id="ff-date" type="date" max="' + esc(f.today) + '" value="' + esc(S.ff.date) + '">' +
+'<div class="row" style="margin-top:0"><div style="flex:1"><label class="lbl" for="ff-l">Літри</label><input id="ff-l" type="text" inputmode="decimal" autocomplete="off" value="' + esc(S.ff.liters) + '"></div>' +
+'<div style="flex:1"><label class="lbl" for="ff-s">Сума, грн</label><input id="ff-s" type="text" inputmode="decimal" autocomplete="off" value="' + esc(S.ff.sum) + '"></div></div>' +
+'<label class="lbl" for="ff-a">АЗС (необов’язково)</label><input id="ff-a" type="text" value="' + esc(S.ff.azs) + '" placeholder="Напр. ОККО, Полтава">' +
+'<button class="btn" id="ff-add"' + (S.busy ? ' disabled' : '') + '>Зберегти заправку</button></div></div>';
+if (f.recent.length) h += '<div class="card"><h2>Останні заправки</h2><div class="cap">Видалити можна протягом ' + f.deleteHours + ' год після запису.</div>' + f.recent.map(r =>
+'<div class="mem"><div class="who"><b>' + nf2.format(r.liters) + ' л · ' + nf.format(r.sum) + ' грн</b><span>' + dm(r.date) + (r.azs ? ' · ' + esc(r.azs) : '') + '</span></div>' +
+(r.canDel ? '<button class="btn danger" data-fdel="' + r.id + '">Видалити</button>' : '') + '</div>').join('') + '</div>';
+h += '<div class="chips">' + PERIODS.map(p => '<button class="chip" data-fp="' + p[0] + '" aria-pressed="' + (S.period === p[0]) + '">' + p[1] + '</button>').join('') + '</div>';
+h += '<div class="kpis"><div class="kpi"><div class="v">' + nf.format(st.bought) + ' л</div><div class="l">Куплено з картки</div><div class="n">' + nf.format(st.sum) + ' грн · заправок: ' + st.fills + '</div></div>' +
+'<div class="kpi"><div class="v">' + nf.format(st.delivered) + ' л</div><div class="l">Доставлено магазинам</div><div class="n">' + (st.price ? nf2.format(st.price) + ' грн/л' : '—') + '</div></div>' +
+'<div class="kpi wide"><div class="v ' + (Math.abs(diff) < 1 ? '' : diff > 0 ? 'pos' : 'neg') + '">' + (diff > 0 ? '+' : '') + nf.format(diff) + ' л</div><div class="l">Куплено − доставлено</div></div></div>';
+if (f.fills.length) h += '<div class="card"><h2>Заправки за період</h2><table><tr><th>Дата</th><th>Літри</th><th>Сума</th><th>АЗС</th></tr>' +
+f.fills.map(b => '<tr><td>' + dm(b.date) + '</td><td>' + nf2.format(b.liters) + '</td><td>' + nf.format(b.sum) + '</td><td>' + esc(b.azs) + '</td></tr>').join('') + '</table></div>';
+if (f.byStore.length) h += '<div class="card"><h2>Доставлено по магазинах</h2>' + f.byStore.map(x => '<div class="mem"><div class="who"><b>' + esc(x.store) + '</b><span>' + x.n + ' заявок</span></div><b>' + nf.format(x.liters) + ' л</b></div>').join('') + '</div>';
+return h;
+}
+function bindFuel() {
+const sync = () => { S.ff = { date: ($('#ff-date') || {}).value || '', liters: ($('#ff-l') || {}).value || '', sum: ($('#ff-s') || {}).value || '', azs: ($('#ff-a') || {}).value || '' }; };
+['#ff-date', '#ff-l', '#ff-s', '#ff-a'].forEach(i => { const e = $(i); if (e) e.oninput = sync; });
+document.querySelectorAll('[data-fp]').forEach(b => b.onclick = async () => { S.period = b.dataset.fp; const r = await call({ action: 'fuelState', period: S.period }); if (r && r.ok) S.fuel = r; draw(); });
+document.querySelectorAll('[data-fdel]').forEach(b => b.onclick = async () => {
+if (!(await confirmAsk('Видалити запис про заправку?'))) return;
+const r = await call({ action: 'fuelDel', id: Number(b.dataset.fdel), period: S.period });
+if (r && r.ok) S.fuel = r; S.msg = { text: (r && r.message) || 'Готово', warn: !!(r && (r.warn || r.error)) }; draw(); window.scrollTo(0, 0);
+});
+const add = $('#ff-add'); if (add) add.onclick = async () => {
+sync();
+const l = Number(String(S.ff.liters).replace(/\s/g, '').replace(',', '.')), sm = Number(String(S.ff.sum).replace(/\s/g, '').replace(',', '.'));
+if (!S.ff.date || !(l > 0) || !(sm > 0)) { S.msg = { text: 'Вкажіть дату, літри й суму.', warn: true }; draw(); window.scrollTo(0, 0); return; }
+if (S.busy) return; S.busy = true; draw();
+const r = await call({ action: 'fuelAdd', date: S.ff.date, liters: l, sum: sm, azs: S.ff.azs, period: S.period });
+S.busy = false;
+if (r && r.ok) { S.fuel = r; if (!r.warn) S.ff = null; }
+S.msg = { text: (r && r.message) || 'Помилка', warn: !r || !!r.warn || !!r.error }; haptic(S.msg.warn ? 'error' : 'success'); draw(); window.scrollTo(0, 0);
+};
+}
 function drawRes(d) {
 const r = d.res;
 let h = '<div class="chips">' + PERIODS.map(p => '<button class="chip" data-p="' + p[0] + '" aria-pressed="' + (S.period === p[0]) + '">' + p[1] + '</button>').join('') + '</div>';
@@ -423,7 +490,7 @@ h += '<div class="card"><dl class="kv">' +
 '<dt>Виконавець</dt><dd>' + (o.exec ? esc(o.exec) : '<span style="color:var(--warn)">не призначено</span>') + '</dd>' +
 (o.delivered !== null ? '<dt>Доставлено</dt><dd>' + nf.format(o.delivered) + ' л' + (o.deliveredAt ? ' · ' + esc(o.deliveredAt) : '') + '</dd>' : '') +
 (o.received !== null ? '<dt>Отримав магазин</dt><dd>' + nf.format(o.received) + ' л</dd>' : '') + '</dl></div>';
-if (r.executors) h += '<div class="card"><h2>👷 Виконавець</h2><div class="cap">Отримає заявку в Telegram з кнопками «Доставлено» й «Повернути».</div>' + execSelect(o, r.executors) + '</div>';
+if (r.executors) h += '<div class="card"><h2>👷 Виконавець</h2><div class="cap">Отримає сповіщення в Telegram і зафіксує доставку у своєму застосунку.</div>' + execSelect(o, r.executors) + '</div>';
 h += drawThreads(r);
 return h + '</main>';
 }
@@ -431,10 +498,30 @@ return h + '</main>';
 const fv = k => esc(S.f[k] === undefined ? '' : S.f[k]);
 function drawActs(r) {
 const o = r.order, c = r.can || {};
-if (VIEW || (!c.deliver && !c.ret)) return '';
+if (VIEW || (!c.deliver && !c.ret && !c.take && !c.decline && !c.eta)) return '';
+const pb = (p, t, cls) => '<button class="btn' + (S.panel === p ? '' : ' ghost') + (cls || '') + '" data-panel="' + p + '" aria-expanded="' + (S.panel === p) + '">' + t + '</button>';
 let h = '<div class="card" id="acts"><h2>Що зробити</h2><div class="row acts" style="margin-top:0">' +
-'<button class="btn' + (S.panel === 'deliver' ? '' : ' ghost') + '" data-panel="deliver" aria-expanded="' + (S.panel === 'deliver') + '">📦 Доставлено</button>' +
+(c.take ? pb('take', '✅ Прийняти') : '') + (c.decline ? pb('decline', '❌ Відмовитись') : '') + (c.eta ? pb('eta', '🕒 Час доставки') : '') +
+(c.deliver ? '<button class="btn' + (S.panel === 'deliver' ? '' : ' ghost') + '" data-panel="deliver" aria-expanded="' + (S.panel === 'deliver') + '">📦 Доставлено</button>' : '') +
 (c.ret ? '<button class="btn' + (S.panel === 'return' ? '' : ' ghost') + '" data-panel="return" aria-expanded="' + (S.panel === 'return') + '">↩️ Повернути</button>' : '') + '</div>';
+const etaChips = list => '<div class="chips" style="margin:0">' + list.map(x => '<button class="chip" data-eta="' + esc(x) + '" aria-pressed="' + (S.f.eta === x) + '">' + esc(x) + '</button>').join('') + '</div>';
+if (S.panel === 'take' && c.take) {
+h += '<div class="panel" id="panel"><label class="lbl">Орієнтовний час доставки (магазин отримає повідомлення)</label>' + etaChips(r.etaOptions || ['до 12:00', '12:00–15:00', '15:00–18:00', 'після 18:00']) +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go">✅ Прийняти заявку</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+}
+if (S.panel === 'eta' && c.eta) {
+h += '<div class="panel" id="panel"><label class="lbl">Новий орієнтовний час доставки</label>' + etaChips(r.etaOptions || []) +
+'<div class="row" style="margin-top:0"><button class="btn" id="f-go">Зберегти час</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+}
+if (S.panel === 'decline' && c.decline) {
+const sel = S.f.reason === undefined ? '0' : String(S.f.reason);
+h += '<div class="panel" id="panel"><fieldset class="opts"><legend>Причина відмови</legend>' +
+(r.reasons || []).map((x, i) => '<label class="opt"><input type="radio" name="rs" value="' + i + '"' + (String(i) === sel ? ' checked' : '') + '>' + esc(x) + '</label>').join('') + '</fieldset>' +
+'<input id="f-note" type="text" placeholder="Коментар (необов’язково)" value="' + fv('note') + '">' +
+'<label class="lbl">Запропонувати іншу дату (необов’язково)</label><div class="chips" style="margin:0">' +
+(r.declineDates || []).map(x => '<button class="chip" data-ddate="' + x + '" aria-pressed="' + (S.f.date === x) + '">' + esc(fmtDate(x)) + '</button>').join('') + '</div>' +
+'<div class="row" style="margin-top:0"><button class="btn bad" id="f-go">❌ Відмовитись</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+}
 if (S.panel === 'deliver' && c.deliver) {
 h += '<div class="panel" id="panel"><label class="lbl" for="f-l">Скільки літрів привезли (замовлено ' + nf.format(o.liters) + ' л)</label>' +
 '<div class="row" style="margin-top:0"><input id="f-l" type="text" inputmode="decimal" autocomplete="off" style="max-width:160px" value="' + (S.f.liters === undefined ? o.liters : fv('liters')) + '"><span class="unit">л</span></div>' +
@@ -473,6 +560,8 @@ const rs = document.querySelector('input[name=rs]:checked');
 const v = {};
 [['liters', 'f-l'], ['note', 'f-note'], ['text', 'f-t']].forEach(x => { const y = g(x[1]); if (y !== undefined) v[x[0]] = y; });
 if (rs) v.reason = rs.value;
+if (S.f.eta) v.eta = S.f.eta;
+if (S.f.date) v.date = S.f.date;
 return v;
 }
 function haptic(kind) { try { tg.HapticFeedback.notificationOccurred(kind); } catch (e) { } }
@@ -497,6 +586,15 @@ const l = Number(String(v.liters || '').replace(/\s/g, '').replace(',', '.'));
 if (!(l > 0)) { S.f = v; S.msg = { text: 'Вкажіть, скільки літрів привезли.', warn: true }; return draw(); }
 return orderAct({ action: 'deliver', id: Number(o.id), liters: l }, 'Зафіксувати доставку №' + o.id + ': ' + nf2.format(l) + ' л? Магазин отримає запит на підтвердження.', btn);
 }
+if (S.panel === 'take') return orderAct({ action: 'takeOrders', ids: [Number(o.id)], eta: v.eta || '' }, 'Прийняти заявку №' + o.id + '? Магазин отримає підтвердження.', btn);
+if (S.panel === 'eta') {
+if (!v.eta) { S.f = v; S.msg = { text: 'Оберіть час.', warn: true }; return draw(); }
+return orderAct({ action: 'setEta', id: Number(o.id), eta: v.eta }, '', btn);
+}
+if (S.panel === 'decline') {
+const reason = ((S.order.reasons || [])[Number(v.reason || 0)] || 'Інше') + (String(v.note || '').trim() ? ': ' + String(v.note).trim().slice(0, 150) : '');
+return orderAct({ action: 'decline', id: Number(o.id), reason: reason, date: v.date || '' }, 'Відмовитись від заявки №' + o.id + '?', btn);
+}
 if (S.panel === 'return') return orderAct({ action: 'return', id: Number(o.id), reason: Number(v.reason || 0), note: v.note || '' }, 'Повернути заявку №' + o.id + ' керівнику?', btn);
 if (!String(v.text || '').trim()) { S.f = v; S.msg = { text: 'Напишіть текст повідомлення.', warn: true }; return draw(); }
 if (S.panel === 'ask') return orderAct({ action: 'ask', id: Number(o.id), text: v.text }, '', btn);
@@ -511,6 +609,8 @@ const p = x.dataset.panel || null;
 S.f = p === S.panel ? S.f : {};
 S.panel = p === S.panel ? null : p; S.msg = null; S.scrollPanel = !!S.panel; draw();
 });
+document.querySelectorAll('[data-eta]').forEach(x => x.onclick = () => { S.f = Object.assign(formVals(), { eta: x.dataset.eta }); draw(); });
+document.querySelectorAll('[data-ddate]').forEach(x => x.onclick = () => { const v = formVals(); v.date = v.date === x.dataset.ddate ? '' : x.dataset.ddate; S.f = v; draw(); });
 document.querySelectorAll('[data-qclose]').forEach(x => x.onclick = () => orderAct({ action: 'qclose', qid: Number(x.dataset.qclose) }, 'Закрити питання №' + x.dataset.qclose + '?', x));
 const go = $('#f-go'); if (go) go.onclick = () => submitPanel(go);
 const pn = $('#panel');
@@ -608,6 +708,21 @@ return { ok: true, user, order: o, mine: true, executors: worker || !conf ? unde
 can: { deliver: conf && (!worker || o.execId === '2101'), ret: worker && conf && o.execId === '2101', ask: true }, reasons: worker && conf ? DM.reasons : undefined };
 }
 function demoApi(b) {
+if (b.action === 'fuelState' || b.action === 'fuelAdd' || b.action === 'fuelDel') return Promise.resolve(demoFuel(b));
+if (b.action === 'qState') return Promise.resolve(demoQ());
+return demoApi0(b).then(r => (r && r.now && !r.opts) ? Object.assign(r, { opts: { eta: ['до 12:00', '12:00–15:00', '15:00–18:00', 'після 18:00'], reasons: ['Немає пального', 'Немає транспорту', 'Не встигаю сьогодні', 'Інше'], declineDates: [] } }) : r);
+}
+let DFUEL = [{ id: 3, date: '2026-12-20', liters: 300, sum: 15900, azs: 'ОККО', canDel: true }];
+function demoFuel(b) {
+if (b.action === 'fuelAdd') DFUEL.unshift({ id: DFUEL.length + 4, date: b.date, liters: b.liters, sum: b.sum, azs: b.azs || '', canDel: true });
+if (b.action === 'fuelDel') DFUEL = DFUEL.filter(x => x.id !== b.id);
+const bought = DFUEL.reduce((a, x) => a + x.liters, 0), sum = DFUEL.reduce((a, x) => a + x.sum, 0);
+return { ok: true, today: '2026-12-21', deleteHours: 24, recent: DFUEL, stats: { bought, sum, fills: DFUEL.length, delivered: 800, diff: bought - 800, price: bought ? sum / bought : null }, fills: DFUEL.map(x => ({ date: x.date, liters: x.liters, sum: x.sum, azs: x.azs })), byStore: [{ store: 'Аврора №7, м. Полтава', liters: 800, n: 1 }], message: b.action === 'fuelAdd' ? '✅ Заправку збережено.' : '' };
+}
+function demoQ() {
+return { ok: true, asker: true, threads: [{ id: 3, status: 'Очікує відповіді', wait: true, closed: false, order: 41, store: 'Аврора №7, м. Полтава', from: 'Коваль', fromRole: 'Підрядник', to: 'Офіс', last: '21.12.2026 10:05', msgs: [{ name: 'Коваль Олег', role: 'Підрядник', at: '21.12.2026 10:05', text: 'Куди розвантажувати?', mine: true }] }], orders: [{ id: 41, label: 'Аврора №7 · №41 · 21.12 · 800 л' }], targets: [] };
+}
+function demoApi0(b) {
 const worker = params.get('role') === 'worker' || WHO === '2101';
 const user = worker ? { name: 'Петро Сидоренко', company: 'ФОП Коваль', areas: '', owner: false, role: 'worker' } : { name: 'Коваль Олег Петрович', company: 'ФОП Коваль', areas: 'Полтавська', owner: true, role: 'admin' };
 const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me, cities: m.cities || [] }));
