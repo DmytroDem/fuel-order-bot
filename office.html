@@ -6,6 +6,7 @@
 <title>Каністра · офіс</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
+<script src="busy.js"></script>
 <script src="qa.js"></script>
 <style>
 :root {
@@ -86,7 +87,7 @@ const TABS = ['ov', 'appr', 'disc', 'nores', 'firms', 'mgr', 'q'];
 const S = { tab: TABS.indexOf(params.get('tab')) >= 0 ? params.get('tab') : (params.get('q') ? 'q' : 'ov'), data: null, err: null, loading: true, busy: false, assign: null, firm: null, nf: { name: '', company: '', phone: '' }, mg: { name: '', phone: '', level: 'manager' } };
 if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 
-async function call(body) {
+async function callRaw(body) {
 if (DEMO) return demoApi(body);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте його кнопкою в боті.' };
 const initData = tg && tg.initData;
@@ -96,6 +97,7 @@ const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type
 return await r.json();
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
 }
+const call = Busy.wrap(callRaw); // годинник «Завантажуємо…/Зберігаємо…» на час запиту
 function toast(msg, warn) {
 const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (warn ? ' warn' : ''); t.style.display = 'block';
 clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, 4800);
