@@ -2,11 +2,14 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Кабінет підрядника</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="nav.js"></script>
 <script src="busy.js"></script>
+<script src="web.js"></script>
+<script src="xl.js"></script>
 <script src="qa.js"></script>
 <style>
 :root {
@@ -142,14 +145,19 @@ if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
 async function callRaw(body) {
 if (DEMO) return demoApi(body).then(r => (VIEW && r && r.user && !r.view) ? Object.assign(r, { view: { ro: true, label: 'ФОП Коваль · ' + r.user.name } }) : r);
 if (!API) return { error: 'cfg', message: 'У посиланні немає адреси застосунку. Відкрийте кабінет кнопкою в боті.' };
+await Web.ready; // у браузері: спершу обмін одноразового ключа на сесію
 const initData = tg && tg.initData;
-if (!initData) return { error: 'auth', message: 'Кабінет потрібно відкривати з Telegram — кнопкою в боті підрядників.' };
+const session = initData ? '' : Web.session();
+if (!initData && !session) return { error: 'auth', message: Web.noAuth() };
 try {
-const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: VIEW ? 'store' : 'contractor', initData }, body, VIEW ? { as: { t: 'firm', id: AS.replace(/^firm:/, ''), who: WHO } } : {})) });
-return await r.json();
+const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: VIEW ? 'store' : 'contractor', initData, session }, body, VIEW ? { as: { t: 'firm', id: AS.replace(/^firm:/, ''), who: WHO } } : {})) });
+const j = await r.json();
+if (session && j && j.error === 'auth') Web.expired();
+return j;
 } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
 }
 const call = Busy.wrap(callRaw); // годинник «Завантажуємо…/Зберігаємо…» на час запиту
+Web.mount(call, { hide: VIEW }); // «Відкрити в браузері» / «Вийти»
 function take(r) { // відповідь з повним станом кабінету
 if (r.error) { S.msg = { text: r.message, warn: true }; return false; }
 if (r.user && r.now) S.data = r;
@@ -209,7 +217,7 @@ el.innerHTML = '<div class="top"><h1>' + esc(d.user.company || d.user.name) + '<
 (worker ? 'робітник' : d.user.owner ? 'керівник' : 'довірена особа') + (d.user.areas && !worker ? ' · ' + esc(d.user.areas) : '') + '</div></div>' +
 '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" aria-selected="' + (S.tab === t[0]) + '" data-tab="' + t[0] + '">' + t[1] + (t[2] ? '<span class="badge">' + t[2] + '</span>' : '') + '</button>').join('') + '</div><main>' +
 (S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + '">' + esc(S.msg.text) + '</div>' : '') +
-(S.tab === 'q' ? QA.html() : worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d)) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : S.tab === 'fuel' ? drawFuel(d) : drawRes(d)) + '</main>';
+(S.tab === 'q' ? QA.html() : worker ? (S.tab === 'now' ? drawWorkerNow(d) : drawWorkerDone(d) + Xl.html('Ваші заявки за період.')) : S.tab === 'now' ? drawNow(d) : S.tab === 'team' ? drawTeam(d) : S.tab === 'fuel' ? drawFuel(d) : drawRes(d) + Xl.html('Заявки фірми, заправки по картці та підсумок за період.')) + '</main>';
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => {
 S.tab = b.dataset.tab; S.msg = null; draw();
 if (S.tab === 'q') { await QA.load(); draw(); }
@@ -217,6 +225,7 @@ if (S.tab === 'fuel' && !S.fuel) loadFuel();
 });
 if (S.tab === 'q') QA.bind();
 if (S.tab === 'fuel') bindFuel();
+if ((worker && S.tab === 'done') || (!worker && S.tab === 'res')) Xl.bind({ call, toast: (t, w) => { S.msg = { text: t, warn: !!w }; draw(); window.scrollTo(0, 0); }, redraw: draw, demo: DEMO });
 document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { S.period = b.dataset.p; load(); });
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => goOrder(b.dataset.open, b.dataset.act));
 document.querySelectorAll('[data-assign]').forEach(b => b.onclick = () => assign(b.dataset.assign, $('#ex-' + b.dataset.assign).value, b));
