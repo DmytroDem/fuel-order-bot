@@ -168,13 +168,14 @@ const c = cfg();
 const tgData = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || '';
 const params = { from: $('#fFrom').value, to: $('#fTo').value, region: $('#fRegion').value, contractor: $('#fContr').value, store: $('#fStore').value };
 // Усередині Telegram (кнопка в боті офісу): вхід за Telegram ID, ключ не потрібен
-const viaTg = !!tgData && !!c.url;
-if (!c.url || (!tgData && !c.token)) { $('#error').innerHTML = '<div class="err">' + (tgData ? 'Вкажіть адресу застосунку («⚙ Підключення»).' : 'Підключіть таблицю («⚙ Підключення») або перегляньте «Демо-дані».') + '</div>'; DATA = null; return render(); }
+let sess = ''; try { sess = tgData ? '' : (localStorage.getItem('kanistra_session') || ''); } catch (e) { }
+const viaTg = (!!tgData || !!sess) && !!c.url;
+if (!c.url || (!tgData && !sess && !c.token)) { $('#error').innerHTML = '<div class="err">' + (tgData ? 'Вкажіть адресу застосунку («⚙ Підключення»).' : 'Підключіть таблицю («⚙ Підключення») або перегляньте «Демо-дані».') + '</div>'; DATA = null; return render(); }
 $('#btnGo').textContent = 'Завантаження…';
 try {
 let j;
 if (viaTg) {
-const r = await fetch(c.url + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ bot: 'store', action: 'stats', initData: tgData, params }) });
+const r = await fetch(c.url + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ bot: 'store', action: 'stats', initData: tgData, session: sess, params }) });
 j = await r.json();
 if (j.error) throw new Error(j.message || j.error);
 } else {
