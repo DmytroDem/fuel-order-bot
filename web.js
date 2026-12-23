@@ -35,10 +35,11 @@ const bar = document.createElement('div');
 bar.style.cssText = 'text-align:center;font-size:12.5px;color:var(--hint,#707070);padding:6px 12px 74px';
 document.body.appendChild(bar);
 const paint = () => {
-if (inTg) bar.innerHTML = '<button id="wb-open" style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">🌐 Відкрити в браузері</button>';
+if (inTg) bar.innerHTML = '<button id="wb-guide" style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">📖 Відео-інструкція</button> · <button id="wb-open" style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">🌐 Відкрити в браузері</button>';
 else if (get()) bar.innerHTML = '🌐 Режим браузера · <button id="wb-out" style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">Вийти</button>';
 else bar.innerHTML = '';
-const o = bar.querySelector('#wb-open'), x = bar.querySelector('#wb-out');
+const o = bar.querySelector('#wb-open'), x = bar.querySelector('#wb-out'), g = bar.querySelector('#wb-guide');
+if (g) g.onclick = async () => { const r = await call({ action: 'guide' }); const m = (r && r.message) || 'Готово'; if (window.toast) toast(m, !(r && r.ok)); else alert(m); };
 if (o) o.onclick = async () => {
 const r = await call({ action: 'webLink' });
 if (!r || !r.url) { alert((r && r.message) || 'Не вдалося отримати посилання.'); return; }
