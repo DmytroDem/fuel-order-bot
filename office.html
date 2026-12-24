@@ -149,6 +149,8 @@ return '<div class="card"><div class="h"><b>№' + o.id + ' · ' + nf.format(o.l
 (o.firm ? '<div class="m">🚚 ' + esc(o.firm) + (o.exec ? ' · 👷 ' + esc(o.exec) : '') + '</div>' : '') +
 (o.delivered !== null ? '<div class="m">📦 ' + nf.format(o.delivered) + ' л' + (o.received !== null ? ' · отримано ' + nf.format(o.received) + ' л' : '') + '</div>' : '') +
 (o.comment ? '<div class="m">💬 ' + esc(o.comment) + '</div>' : '') + (o.discComment ? '<div class="m">⚠️ ' + esc(o.discComment) + '</div>' : '') +
+(o.movedFrom ? '<div class="m">📅 Перенесено з ' + esc(fmtDate(o.movedFrom)) + (o.moveReason ? ' · ' + esc(o.moveReason) : '') + '</div>' : '') +
+(o.status === 'Скасовано' && o.cancelReason ? '<div class="m">🚫 ' + esc(o.cancelBy || 'Скасовано') + ': ' + esc(o.cancelReason) + '</div>' : '') +
 (o.reason ? '<div class="m">❌ ' + esc(o.reason) + (o.proposed ? ' · пропонує ' + esc(fmtDate(o.proposed)) : '') + '</div>' : '') + (acts || '') + '</div>';
 }
 function stCls(s) { return { 'Підтверджено': 'conf', 'Доставлено': 'warn', 'Прийнято': 'good', 'Розбіжність': 'bad', 'Відхилено': 'bad', 'Не схвалено': 'bad', 'На схваленні': 'warn' }[s] || ''; }
