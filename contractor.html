@@ -497,6 +497,8 @@ h += '<div class="card"><h2>🏪 ' + esc(o.store) + '</h2><div style="font-size:
 '<div class="row"><button class="btn ghost" id="map" data-url="' + esc(map) + '">🗺 На карті</button></div></div>';
 h += '<div class="card"><dl class="kv">' +
 (o.comment ? '<dt>Коментар</dt><dd>' + esc(o.comment) + '</dd>' : '') +
+(o.movedFrom ? '<dt>Перенесено</dt><dd>з ' + esc(fmtDate(o.movedFrom)) + (o.moveReason ? ' · ' + esc(o.moveReason) : '') + '</dd>' : '') +
+(o.cancelReason ? '<dt>Скасовано</dt><dd>' + esc(o.cancelBy || '') + ': ' + esc(o.cancelReason) + '</dd>' : '') +
 (o.firm ? '<dt>Підрядник</dt><dd>' + esc(o.firm) + '</dd>' : '') +
 '<dt>Виконавець</dt><dd>' + (o.exec ? esc(o.exec) : '<span style="color:var(--warn)">не призначено</span>') + '</dd>' +
 (o.delivered !== null ? '<dt>Доставлено</dt><dd>' + nf.format(o.delivered) + ' л' + (o.deliveredAt ? ' · ' + esc(o.deliveredAt) : '') + '</dd>' : '') +
@@ -509,10 +511,10 @@ return h + '</main>';
 const fv = k => esc(S.f[k] === undefined ? '' : S.f[k]);
 function drawActs(r) {
 const o = r.order, c = r.can || {};
-if (VIEW || (!c.deliver && !c.ret && !c.take && !c.decline && !c.eta)) return '';
+if (VIEW || (!c.deliver && !c.ret && !c.take && !c.decline && !c.eta && !c.move && !c.cancel)) return '';
 const pb = (p, t, cls) => '<button class="btn' + (S.panel === p ? '' : ' ghost') + (cls || '') + '" data-panel="' + p + '" aria-expanded="' + (S.panel === p) + '">' + t + '</button>';
 let h = '<div class="card" id="acts"><h2>Що зробити</h2><div class="row acts" style="margin-top:0">' +
-(c.take ? pb('take', '✅ Прийняти') : '') + (c.decline ? pb('decline', '❌ Відмовитись') : '') + (c.eta ? pb('eta', '🕒 Час доставки') : '') +
+(c.take ? pb('take', '✅ Прийняти') : '') + ((c.decline || c.move || c.cancel) ? pb('cant', '⚠️ Не можу на цю дату') : '') + (c.eta ? pb('eta', '🕒 Час доставки') : '') +
 (c.deliver ? '<button class="btn' + (S.panel === 'deliver' ? '' : ' ghost') + '" data-panel="deliver" aria-expanded="' + (S.panel === 'deliver') + '">📦 Доставлено</button>' : '') +
 (c.ret ? '<button class="btn' + (S.panel === 'return' ? '' : ' ghost') + '" data-panel="return" aria-expanded="' + (S.panel === 'return') + '">↩️ Повернути</button>' : '') + '</div>';
 const etaChips = list => '<div class="chips" style="margin:0">' + list.map(x => '<button class="chip" data-eta="' + esc(x) + '" aria-pressed="' + (S.f.eta === x) + '">' + esc(x) + '</button>').join('') + '</div>';
@@ -524,14 +526,25 @@ if (S.panel === 'eta' && c.eta) {
 h += '<div class="panel" id="panel"><label class="lbl">Новий орієнтовний час доставки</label>' + etaChips(r.etaOptions || []) +
 '<div class="row" style="margin-top:0"><button class="btn" id="f-go">Зберегти час</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
 }
-if (S.panel === 'decline' && c.decline) {
+if (S.panel === 'cant' && (c.decline || c.move || c.cancel)) {
+const modes = [].concat(c.move ? [['move', '📅 Перенести на іншу дату', 'Магазин отримає нову дату й причину. Заявка лишається за вами.']] : [],
+c.decline ? [['decline', '❌ Просто відмовитись', 'Заявка зникне лише у вас, інші фірми ще можуть її взяти.']] : [],
+c.cancel ? [['cancel', '🚫 Скасувати замовлення', 'Замовлення скасується для всіх, магазин і офіс отримають причину.']] : []);
+const md = modes.some(x => x[0] === S.f.mode) ? S.f.mode : modes[0][0];
 const sel = S.f.reason === undefined ? '0' : String(S.f.reason);
-h += '<div class="panel" id="panel"><fieldset class="opts"><legend>Причина відмови</legend>' +
-(r.reasons || []).map((x, i) => '<label class="opt"><input type="radio" name="rs" value="' + i + '"' + (String(i) === sel ? ' checked' : '') + '>' + esc(x) + '</label>').join('') + '</fieldset>' +
-'<input id="f-note" type="text" placeholder="Коментар (необов’язково)" value="' + fv('note') + '">' +
-'<label class="lbl">Запропонувати іншу дату (необов’язково)</label><div class="chips" style="margin:0">' +
-(r.declineDates || []).map(x => '<button class="chip" data-ddate="' + x + '" aria-pressed="' + (S.f.date === x) + '">' + esc(fmtDate(x)) + '</button>').join('') + '</div>' +
-'<div class="row" style="margin-top:0"><button class="btn bad" id="f-go">❌ Відмовитись</button><button class="btn ghost" data-panel="">Скасувати</button></div></div>';
+const reasons = r.moveReasons || r.reasons || [];
+const dates = md === 'move' ? (r.moveDates || []) : (r.declineDates || []);
+h += '<div class="panel" id="panel"><fieldset class="opts"><legend>Що робимо із замовленням №' + o.id + ' (' + esc(fmtDate(o.date)) + ')</legend>' +
+modes.map(x => '<label class="opt"><input type="radio" name="md" value="' + x[0] + '"' + (x[0] === md ? ' checked' : '') + '>' + x[1] + '</label>').join('') + '</fieldset>' +
+'<div class="cap">' + esc(modes.find(x => x[0] === md)[2]) + '</div>';
+if (md === 'move' || md === 'decline') {
+h += '<label class="lbl">' + (md === 'move' ? 'Коли зможете доставити' : 'Запропонувати іншу дату (необов’язково)') + '</label><div class="chips" style="margin:0">' +
+dates.map(x => '<button class="chip" data-ddate="' + x + '" aria-pressed="' + (S.f.date === x) + '">' + esc(fmtDate(x)) + '</button>').join('') + '</div>';
+}
+h += '<fieldset class="opts"><legend>Причина</legend>' +
+reasons.map((x, i) => '<label class="opt"><input type="radio" name="rs" value="' + i + '"' + (String(i) === sel ? ' checked' : '') + '>' + esc(x) + '</label>').join('') + '</fieldset>' +
+'<input id="f-note" type="text" placeholder="Коментар' + (md === 'decline' ? ' (необов’язково)' : ' (для «Інше» обов’язково)') + '" value="' + fv('note') + '">' +
+'<div class="row" style="margin-top:0"><button class="btn' + (md === 'move' ? '' : ' bad') + '" id="f-go">' + (md === 'move' ? '📅 Перенести' : md === 'cancel' ? '🚫 Скасувати замовлення' : '❌ Відмовитись') + '</button><button class="btn ghost" data-panel="">Закрити</button></div></div>';
 }
 if (S.panel === 'deliver' && c.deliver) {
 h += '<div class="panel" id="panel"><label class="lbl" for="f-l">Скільки літрів привезли (замовлено ' + nf.format(o.liters) + ' л)</label>' +
@@ -571,6 +584,8 @@ const rs = document.querySelector('input[name=rs]:checked');
 const v = {};
 [['liters', 'f-l'], ['note', 'f-note'], ['text', 'f-t']].forEach(x => { const y = g(x[1]); if (y !== undefined) v[x[0]] = y; });
 if (rs) v.reason = rs.value;
+const md = document.querySelector('input[name=md]:checked');
+if (md) v.mode = md.value; else if (S.f.mode) v.mode = S.f.mode;
 if (S.f.eta) v.eta = S.f.eta;
 if (S.f.date) v.date = S.f.date;
 return v;
@@ -602,8 +617,17 @@ if (S.panel === 'eta') {
 if (!v.eta) { S.f = v; S.msg = { text: 'Оберіть час.', warn: true }; return draw(); }
 return orderAct({ action: 'setEta', id: Number(o.id), eta: v.eta }, '', btn);
 }
-if (S.panel === 'decline') {
-const reason = ((S.order.reasons || [])[Number(v.reason || 0)] || 'Інше') + (String(v.note || '').trim() ? ': ' + String(v.note).trim().slice(0, 150) : '');
+if (S.panel === 'cant') {
+const rl = S.order.moveReasons || S.order.reasons || [], c = S.order.can || {};
+const mode = v.mode || (c.move ? 'move' : c.decline ? 'decline' : 'cancel');
+const base = rl[Number(v.reason || 0)] || 'Інше', note = String(v.note || '').trim().slice(0, 150);
+if (base === 'Інше' && !note && mode !== 'decline') { S.f = v; S.msg = { text: 'Для причини «Інше» напишіть коментар.', warn: true }; return draw(); }
+const reason = base + (note ? ': ' + note : '');
+if (mode === 'move') {
+if (!v.date) { S.f = v; S.msg = { text: 'Оберіть дату, на яку зможете доставити.', warn: true }; return draw(); }
+return orderAct({ action: 'reschedule', id: Number(o.id), date: v.date, reason: reason }, 'Перенести заявку №' + o.id + ' з ' + fmtDate(o.date) + ' на ' + fmtDate(v.date) + '? Магазин отримає причину.', btn);
+}
+if (mode === 'cancel') return orderAct({ action: 'cancelOrder', id: Number(o.id), reason: reason }, 'Скасувати замовлення №' + o.id + ' для всіх? Магазин і офіс отримають причину.', btn);
 return orderAct({ action: 'decline', id: Number(o.id), reason: reason, date: v.date || '' }, 'Відмовитись від заявки №' + o.id + '?', btn);
 }
 if (S.panel === 'return') return orderAct({ action: 'return', id: Number(o.id), reason: Number(v.reason || 0), note: v.note || '' }, 'Повернути заявку №' + o.id + ' керівнику?', btn);
@@ -621,6 +645,7 @@ S.f = p === S.panel ? S.f : {};
 S.panel = p === S.panel ? null : p; S.msg = null; S.scrollPanel = !!S.panel; draw();
 });
 document.querySelectorAll('[data-eta]').forEach(x => x.onclick = () => { S.f = Object.assign(formVals(), { eta: x.dataset.eta }); draw(); });
+document.querySelectorAll('input[name=md]').forEach(x => x.onchange = () => { const v = formVals(); if (v.date) delete v.date; S.f = v; draw(); });
 document.querySelectorAll('[data-ddate]').forEach(x => x.onclick = () => { const v = formVals(); v.date = v.date === x.dataset.ddate ? '' : x.dataset.ddate; S.f = v; draw(); });
 document.querySelectorAll('[data-qclose]').forEach(x => x.onclick = () => orderAct({ action: 'qclose', qid: Number(x.dataset.qclose) }, 'Закрити питання №' + x.dataset.qclose + '?', x));
 const go = $('#f-go'); if (go) go.onclick = () => submitPanel(go);
@@ -716,7 +741,10 @@ const conf = o.status === 'Підтверджено';
 const threads = (DM.threads[o.id] || []).map(t => Object.assign({}, t, { msgs: t.msgs.map(m => Object.assign({}, m, { mine: m.uid === me })) }));
 const executors = DM.team.filter(m => m.status === 'active').map(m => ({ id: m.key, name: m.name, worker: m.role === 'worker', me: !!m.me, cities: m.cities || [] }));
 return { ok: true, user, order: o, mine: true, executors: worker || !conf ? undefined : executors, threads,
-can: { deliver: conf && (!worker || o.execId === '2101'), ret: worker && conf && o.execId === '2101', ask: true }, reasons: worker && conf ? DM.reasons : undefined };
+can: { deliver: conf && (!worker || o.execId === '2101'), ret: worker && conf && o.execId === '2101', ask: true, move: !worker && conf, cancel: !worker && conf },
+reasons: worker && conf ? DM.reasons : undefined,
+moveReasons: !worker && conf ? ['Немає пального', 'Немає транспорту', 'Не встигаю на цю дату', 'Інше'] : undefined,
+moveDates: !worker && conf ? ['2026-12-23', '2026-12-24', '2026-12-25', '2026-12-28', '2026-12-29'].filter(d => d !== o.date) : undefined };
 }
 function demoApi(b) {
 if (b.action === 'fuelState' || b.action === 'fuelAdd' || b.action === 'fuelDel') return Promise.resolve(demoFuel(b));
@@ -745,6 +773,17 @@ const o = findO(b.id);
 Object.assign(o, { status: 'Доставлено', delivered: b.liters, deliveredAt: '21.12.2026 14:05' });
 if (!o.execId) Object.assign(o, { exec: user.name, execId: worker ? '2101' : '2001' });
 return delay(Object.assign(demoOrder(user, worker, o), { message: '📦 Доставку №' + o.id + ' зафіксовано: ' + nf2.format(b.liters) + ' л. Магазин отримав запит на підтвердження.' }));
+}
+if (b.action === 'reschedule' || b.action === 'cancelOrder') {
+const o = findO(b.id);
+if (!String(b.reason || '').trim()) return delay({ ok: true, warn: true, message: 'Вкажіть причину.', order: o, mine: true });
+const brief = '№' + o.id + ' · ' + o.store + ' · ' + nf.format(o.liters) + ' л · на ' + fmtDate(o.date);
+if (b.action === 'reschedule') {
+const was = o.date; o.movedFrom = o.movedFrom || was; o.moveReason = b.reason; o.date = b.date;
+return delay(Object.assign(demoOrder(user, worker, o), { message: '📅 Замовлення ' + brief + ' перенесено на ' + fmtDate(b.date) + '. Магазин і офіс повідомлено.' }));
+}
+o.status = 'Скасовано'; o.cancelReason = b.reason; o.cancelBy = 'Підрядник: ' + user.company;
+return delay(Object.assign(demoOrder(user, worker, o), { message: '🚫 Замовлення ' + brief + ' скасовано. Магазин і офіс отримали причину.' }));
 }
 if (b.action === 'return') {
 const o = findO(b.id); Object.assign(o, { exec: '', execId: '' });
