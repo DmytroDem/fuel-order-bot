@@ -243,6 +243,8 @@ return d.orders.map(o => {
 const st = STATUS[o.status] || ['new', o.status];
 let m = '';
 if (o.contractor) m += '<div class="m">Підрядник: ' + esc(o.contractor) + (o.eta ? ' · ' + esc(o.eta) : '') + '</div>';
+if (o.movedFrom) m += '<div class="m">📅 Перенесено з ' + esc(fmtDate(o.movedFrom)) + (o.moveReason ? ' · причина: ' + esc(o.moveReason) : '') + '</div>';
+if (o.status === 'Скасовано' && o.cancelReason) m += '<div class="m">🚫 ' + esc(o.cancelBy || 'Скасовано') + ' · причина: ' + esc(o.cancelReason) + '</div>';
 if (o.status === 'Відхилено' && o.reason) m += '<div class="m">Причина: ' + esc(o.reason) + (o.proposed ? ' · пропонує ' + esc(fmtDate(o.proposed)) : '') + '</div>';
 if (o.delivered !== null) m += '<div class="m">Доставлено: ' + nf.format(o.delivered) + ' л' + (o.received !== null ? ' · отримано: ' + nf.format(o.received) + ' л' : '') + '</div>';
 if (o.comment) m += '<div class="m">💬 ' + esc(o.comment) + '</div>';
@@ -319,11 +321,11 @@ return Promise.resolve(JSON.parse(JSON.stringify(st)));
 
 if (VIEW && window.FuelNav) FuelNav.init({ page: 'store' });
 if (!DEMO && !VIEW) { // «📖 Відео-інструкція»: бот надішле відео за роллю в чат
-  const gb = document.createElement('div');
-  gb.style.cssText = 'text-align:center;font-size:12.5px;padding:6px 12px 74px';
-  gb.innerHTML = '<button style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">📖 Відео-інструкція</button>';
-  gb.firstChild.onclick = async () => { const r = await call({ action: 'guide' }); toast((r && r.message) || 'Готово', !(r && r.ok)); };
-  document.body.appendChild(gb);
+const gb = document.createElement('div');
+gb.style.cssText = 'text-align:center;font-size:12.5px;padding:6px 12px 74px';
+gb.innerHTML = '<button style="border:0;background:none;color:var(--link,#257de0);font:inherit;padding:6px">📖 Відео-інструкція</button>';
+gb.firstChild.onclick = async () => { const r = await call({ action: 'guide' }); toast((r && r.message) || 'Готово', !(r && r.ok)); };
+document.body.appendChild(gb);
 }
 refresh();
 </script>
