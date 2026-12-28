@@ -251,10 +251,10 @@ return h;
 }
 function drawMgr(d) {
 let h = '<div class="card"><div class="h"><b>➕ Новий менеджер</b></div><label class="f">ПІБ</label><input type="text" id="mgn" value="' + esc(S.mg.name) + '"><label class="f">Телефон</label><input type="tel" id="mgp" placeholder="+380…" value="' + esc(S.mg.phone) + '">' +
-(d.me.canAddSupers ? '<label class="f">Рівень</label><div class="chips"><button class="chip" data-lvl="manager" aria-pressed="' + (S.mg.level === 'manager') + '">Менеджер</button><button class="chip" data-lvl="super" aria-pressed="' + (S.mg.level === 'super') + '">Супер-менеджер</button></div>' : '') +
+(d.me.canAddSupers ? '<label class="f">Рівень</label><div class="chips"><button class="chip" data-lvl="manager" aria-pressed="' + (S.mg.level === 'manager') + '">Менеджер</button><button class="chip" data-lvl="super" aria-pressed="' + (S.mg.level === 'super') + '">Супер-менеджер</button><button class="chip" data-lvl="analyst" aria-pressed="' + (S.mg.level === 'analyst') + '">Аналітик</button></div>' : '') +
 '<div class="hint">Після додавання людина відкриває бот магазинів і входить за номером телефону — доступ відкриється одразу.</div><div class="row"><button class="btn" id="mgadd"' + (S.busy ? ' disabled' : '') + '>Додати</button></div></div>';
 h += d.managers.map(m => '<div class="card"><div class="h"><b>' + esc(m.name) + '</b><span class="sp"></span><span class="st ' + (m.status === 'active' ? 'good' : 'warn') + '">' + (m.status === 'active' ? 'активний' : 'запрошений') + '</span></div>' +
-'<div class="m">' + ({ main: 'адміністратор', super: 'супер-менеджер', manager: 'менеджер' }[m.level]) + (m.phone ? ' · ' + esc(m.phone) : '') + '</div>' +
+'<div class="m">' + ({ main: 'адміністратор', super: 'супер-менеджер', manager: 'менеджер', analyst: 'аналітик' }[m.level]) + (m.phone ? ' · ' + esc(m.phone) : '') + '</div>' +
 (m.level !== 'main' ? '<div class="row"><button class="btn danger sm" data-mrm="' + esc(m.key) + '" data-name="' + esc(m.name) + '">Прибрати</button></div>' : '') + '</div>').join('');
 return h;
 }
