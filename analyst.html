@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Каністра · аналітик</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="busy.js"></script>
+<script src="web.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --bg2: var(--tg-theme-secondary-bg-color, #f2f2f0);
+    --text: var(--tg-theme-text-color, #191919);
+    --hint: var(--tg-theme-hint-color, #707070);
+    --btn: var(--tg-theme-button-color, #257de0);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --line: rgba(128,128,128,.28);
+    --good: #0a8f1c; --warn: #b26a00; --bad: #d63a3b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg2); color: var(--text); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 80px; }
+  .top { background: var(--bg); padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  .top h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .top .sub { color: var(--hint); font-size: 13px; }
+  main { padding: 12px; max-width: 640px; margin: 0 auto; }
+  .card { background: var(--bg); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .m { color: var(--hint); font-size: 13px; margin-top: 4px; }
+  .cols { font-size: 12px; color: var(--hint); word-break: break-word; margin-top: 4px; }
+  .btn { border: 0; border-radius: 12px; padding: 12px 14px; font: inherit; font-weight: 600; background: var(--btn); color: var(--btn-text); }
+  .btn.sec { background: var(--bg2); color: var(--text); }
+  .btn.ok { background: var(--good); }
+  .btn:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 16px 12px; text-align: center; color: var(--hint); font-size: 14px; margin-top: 10px; }
+  .drop.over { border-color: var(--btn); color: var(--text); }
+  .drop label { color: var(--btn); text-decoration: underline; cursor: pointer; }
+  textarea { width: 100%; font: inherit; font-size: 13px; color: var(--text); background: var(--bg2); border: 1px solid transparent; border-radius: 10px; padding: 10px; min-height: 90px; outline: none; margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--hint); font-size: 13px; margin-top: 8px; }
+  .pill { font-size: 12px; border-radius: 10px; padding: 2px 9px; border: 1px solid var(--line); white-space: nowrap; }
+  .pill.ok { color: var(--good); border-color: var(--good); }
+  .pill.wait { color: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  .scroll { overflow: auto; max-height: 220px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  th, td { padding: 4px 7px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--bg2); }
+  .msg { margin-top: 8px; font-size: 14px; white-space: pre-line; }
+  .msg.ok { color: var(--good); } .msg.err { color: var(--bad); }
+  .stat { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .err-box { background: var(--bg); border-radius: 12px; padding: 18px; text-align: center; color: var(--bad); }
+  #toast { position: fixed; left: 12px; right: 12px; bottom: 80px; background: #222; color: #fff; padding: 11px 14px; border-radius: 12px; font-size: 14px; display: none; z-index: 50; text-align: center; }
+</style>
+</head>
+<body>
+<div class="top"><h1>📥 Імпорт довідників</h1><div class="sub" id="who">Завантаження…</div></div>
+<main id="app"></main>
+<div id="toast"></div>
+<script>
+'use strict';
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); } catch (e) { } }
+const params = new URLSearchParams(location.search);
+const DEMO = params.has('demo');
+const API = params.get('u') || '';
+const $ = s => document.querySelector(s);
+const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function callRaw(body) {
+  if (DEMO) return demoApi(body);
+  if (!API) return { error: 'cfg', message: 'Не вказано адресу сервера (?u=…). Відкрийте сторінку кнопкою в боті.' };
+  await Web.ready; // у браузері: спершу обмін одноразового ключа на сесію
+  const initData = tg && tg.initData;
+  const session = initData ? '' : Web.session();
+  if (!initData && !session) return { error: 'auth', message: Web.noAuth() };
+  try {
+    const r = await fetch(API + '?api=1', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ bot: 'store', initData, session }, body)) });
+    const j = await r.json();
+    if (session && j && j.error === 'auth') Web.expired();
+    return j;
+  } catch (e) { return { error: 'net', message: 'Немає зв’язку із сервером. Спробуйте ще раз.' }; }
+}
+const call = Busy.wrap(callRaw);
+Web.mount(call);
+
+let ST = null;
+const TABLES = {}, NAMES = {};
+function toast(t, bad) { const e = $('#toast'); e.textContent = t; e.style.background = bad ? '#b3261e' : '#222'; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 3500); }
+
+async function refresh() {
+  const r = await call({ action: 'an_state' });
+  if (!r || r.error) { $('#who').textContent = ''; $('#app').innerHTML = '<div class="err-box">' + esc((r && r.message) || 'Помилка') + '</div>'; return; }
+  ST = r;
+  $('#who').textContent = r.me.name + ' · ' + (r.me.role === 'analyst' ? 'аналітик' : 'супер-менеджер');
+  draw();
+}
+
+function draw() {
+  let h = '';
+  if (ST.dirError) h += '<div class="card"><div class="msg err">⚠ ' + esc(ST.dirError) + '</div></div>';
+  h += ST.dirs.map(dirCard).join('') + bindCard();
+  $('#app').innerHTML = h;
+  bind();
+}
+
+function dirCard(d) {
+  const k = d.kind;
+  return '<div class="card"><h2>' + esc(d.title) + '</h2>' +
+    '<div class="m"><span class="stat">' + d.rows + '</span> записів · ' + (d.stamp ? 'останнє завантаження: ' + esc(d.stamp) : 'ще не завантажували') + '</div>' +
+    '<div class="cols">Колонки: ' + esc(d.cols) + '</div>' + uploader(k) +
+    '<div class="row"><button class="btn sec" data-clean="' + k + '">Почистити поточні дані</button></div>' +
+    '<div id="pv-' + k + '"></div></div>';
+}
+function uploader(k) {
+  return '<div class="drop" data-drop="' + k + '">Перетягніть CSV сюди або <label>оберіть файл<input type="file" accept=".csv,.tsv,.txt" data-file="' + k + '" hidden></label></div>' +
+    '<details><summary>або вставити таблицю текстом</summary><textarea data-paste="' + k + '" placeholder="Скопіюйте таблицю з Metabase разом із заголовками"></textarea>' +
+    '<div class="row"><button class="btn sec" data-parse="' + k + '">Перевірити вставлене</button></div></details>';
+}
+function bindCard() {
+  const b = ST.binding;
+  return '<div class="card"><h2>Прив’язка «підрядник — ТТ»</h2>' +
+    '<div class="m"><span class="stat">' + b.rows + '</span> ТТ прив’язано · ' + (b.stamp ? 'останній імпорт: ' + esc(b.stamp) : 'ще не імпортували') + '</div>' +
+    '<div class="cols">Колонки: ' + esc(b.cols) + '. Спершу має бути завантажений довідник магазинів.</div>' + uploader('binding') +
+    (b.source ? '<div class="row"><button class="btn sec" id="bind-src">Взяти з таблиці «Заявки на доставку бензину»</button></div>' : '') +
+    '<div id="pv-binding"></div></div>';
+}
+
+function bind() {
+  document.querySelectorAll('[data-file]').forEach(i => i.onchange = () => i.files[0] && readFile(i.dataset.file, i.files[0]));
+  document.querySelectorAll('[data-drop]').forEach(d => {
+    d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over');
+    d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); if (e.dataTransfer.files[0]) readFile(d.dataset.drop, e.dataTransfer.files[0]); };
+  });
+  document.querySelectorAll('[data-parse]').forEach(b => b.onclick = () => { const k = b.dataset.parse; NAMES[k] = 'вставлений текст'; preview(k, parseTable($('[data-paste="' + k + '"]').value)); });
+  document.querySelectorAll('[data-clean]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.clean;
+    if (!confirm('Почистити дані, що зараз лежать в аркуші? Поточна версія збережеться на аркуші «… (попередня)».')) return;
+    const box = $('#pv-' + k); box.innerHTML = '<div class="msg">Чистимо…</div>';
+    const r = await call({ action: 'an_clean', kind: k });
+    if (r && r.ok) { await refresh(); $('#pv-' + k).innerHTML = '<div class="msg ok">Готово ✅ ' + esc(r.cleanText || '') + '</div>'; }
+    else box.innerHTML = '<div class="msg err">' + esc((r && (r.error || r.message)) || 'Помилка') + '</div>';
+  });
+  const bs = $('#bind-src'); if (bs) bs.onclick = () => previewBinding(null);
+}
+
+// ---------- CSV / вставлена таблиця ----------
+function parseTable(text) {
+  text = String(text || '').replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [['\t', first.split('\t').length], [';', first.split(';').length], [',', first.split(',').length]].sort((a, b) => b[1] - a[1])[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+function readFile(kind, file) {
+  const r = new FileReader();
+  r.onload = () => { NAMES[kind] = file.name; preview(kind, parseTable(r.result)); };
+  r.readAsText(file, 'utf-8');
+}
+function preview(kind, table) { return kind === 'binding' ? previewBinding(table) : previewDir(kind, table); }
+
+async function previewDir(kind, table) {
+  TABLES[kind] = table;
+  const box = $('#pv-' + kind); box.innerHTML = '<div class="msg">Перевіряємо…</div>';
+  const p = await call({ action: 'an_preview', kind, table });
+  if (!p || p.error) { box.innerHTML = '<div class="msg err">' + esc((p && p.message) || 'Помилка') + '</div>'; return; }
+  let h = '<div class="m">Файл: ' + esc(NAMES[kind]) + ' · рядків: ' + p.rows + ' · колонок: ' + (p.columns || []).length + '</div>';
+  if (!p.ok) h += '<div class="msg err">' + esc(p.error) + '</div><div class="m">Колонки у файлі: ' + esc((p.columns || []).join(', ')) + '</div>';
+  else {
+    h += '<div class="row"><span class="pill ok">+' + p.added + ' нових</span><span class="pill ' + (p.removed ? 'wait' : 'ok') + '">−' + p.removed + ' зникло</span><span class="m">було ' + p.current + '</span>' +
+      (p.dupKeys ? '<span class="pill wait">дублів: ' + p.dupKeys + '</span>' : '') + (p.emptyKeys ? '<span class="pill wait">без ID: ' + p.emptyKeys + '</span>' : '') + '</div>';
+    if (p.cleanText) h += '<div class="m">Після чистки: ' + esc(p.cleanText) + '</div>';
+    h += '<div class="scroll"><table><tr>' + p.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>' + (p.sample || []).map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</table></div>';
+    if (p.shrink) h += '<label class="m" style="display:block;margin-top:8px"><input type="checkbox" id="cf-' + kind + '"> Так, у файлі значно менше записів — замінити</label>';
+    h += '<div class="row"><button class="btn" id="ap-' + kind + '">Замінити довідник (' + p.rows + ' рядків)</button><button class="btn sec" id="cn-' + kind + '">Скасувати</button></div>';
+  }
+  box.innerHTML = h + '<div class="msg" id="m-' + kind + '"></div>';
+  const ap = $('#ap-' + kind);
+  if (ap) {
+    ap.onclick = async () => {
+      ap.disabled = true;
+      const r = await call({ action: 'an_apply', kind, table: TABLES[kind], confirmShrink: !!($('#cf-' + kind) && $('#cf-' + kind).checked) });
+      if (r && r.ok) { TABLES[kind] = null; await refresh(); $('#pv-' + kind).innerHTML = '<div class="msg ok">Готово ✅ завантажено ' + r.rows + ' (нових ' + r.added + ', зникло ' + r.removed + ')</div>' + (r.cleanText ? '<div class="m">' + esc(r.cleanText) + '</div>' : ''); }
+      else { $('#m-' + kind).className = 'msg err'; $('#m-' + kind).textContent = (r && (r.error || r.message)) || 'Помилка'; ap.disabled = false; }
+    };
+    $('#cn-' + kind).onclick = () => { TABLES[kind] = null; box.innerHTML = ''; };
+  }
+}
+
+// ---------- Прив’язка підрядник — ТТ ----------
+function bindReport(r) {
+  const x = r.report;
+  let h = '<div class="row"><span class="pill ok">ТТ з підрядником: ' + r.count + '</span><span class="pill ' + (x.notInDirN ? 'wait' : 'ok') + '">немає в довіднику: ' + x.notInDirN + '</span>' +
+    '<span class="pill ' + (x.emptyN ? 'wait' : 'ok') + '">без підрядника: ' + x.emptyN + '</span><span class="pill ' + (x.closedN ? 'wait' : 'ok') + '">закриті: ' + x.closedN + '</span>' +
+    (x.dups ? '<span class="pill wait">дублі ТТ: ' + x.dups + '</span>' : '') + (x.conflicts.length ? '<span class="pill bad">конфлікти: ' + x.conflicts.length + '</span>' : '') + '</div>';
+  const firms = Object.keys(x.firms || {});
+  if (firms.length) h += '<div class="scroll"><table><tr><th>Підрядник</th><th>ТТ</th></tr>' + firms.map(f => '<tr><td>' + esc(f) + '</td><td>' + esc(x.firms[f]) + '</td></tr>').join('') + '</table></div>';
+  if (x.notInDirN) h += '<div class="m">Немає в довіднику магазинів (перші): ' + esc(x.notInDir.join(', ')) + '</div>';
+  if (x.conflicts.length) h += '<div class="m">Конфлікти (береться перший рядок): ' + esc(x.conflicts.join('; ')) + '</div>';
+  return h;
+}
+async function previewBinding(table) {
+  TABLES.binding = table;
+  const box = $('#pv-binding'); box.innerHTML = '<div class="msg">Перевіряємо…</div>';
+  const p = await call(table ? { action: 'an_bindPreview', table } : { action: 'an_bindPreview', fromSource: true });
+  if (!p || p.error || !p.ok) { box.innerHTML = '<div class="msg err">' + esc((p && (p.error || p.message)) || 'Помилка') + '</div>'; return; }
+  box.innerHTML = '<div class="m">' + (table ? 'Файл: ' + esc(NAMES.binding) + ' · рядків: ' + p.report.rows : 'Джерело: таблиця «Заявки на доставку бензину»') + '</div>' + bindReport(p) +
+    '<div class="row"><button class="btn" id="ap-binding">Записати прив’язку (' + p.count + ' ТТ)</button><button class="btn sec" id="cn-binding">Скасувати</button></div><div class="msg" id="m-binding"></div>';
+  $('#cn-binding').onclick = () => { TABLES.binding = null; box.innerHTML = ''; };
+  const ap = $('#ap-binding');
+  ap.onclick = async () => {
+    ap.disabled = true;
+    const r = await call(table ? { action: 'an_bindApply', table } : { action: 'an_bindApply', fromSource: true });
+    if (r && r.ok) { await refresh(); $('#pv-binding').innerHTML = '<div class="msg ok">Готово ✅ прив’язано ' + r.count + ' ТТ</div>'; }
+    else { $('#m-binding').className = 'msg err'; $('#m-binding').textContent = (r && (r.error || r.message)) || 'Помилка'; ap.disabled = false; }
+  };
+}
+
+// ---------- Демо (?demo) ----------
+function demoApi(b) {
+  const dirs = [
+    { kind: 'stores', title: 'Довідник магазинів', rows: 1934, stamp: '2026-12-28 10:15 · 1934 рядків', cols: 'store_id, status, city, region, address, shopWorkTime, territorialManager, latitude, longitude' },
+    { kind: 'staff', title: 'Довідник користувачів ТТ', rows: 1790, stamp: '', cols: 'telegram_id, first_name, last_name, phone_number, username' }];
+  if (b.action === 'an_state') return Promise.resolve({ ok: true, me: { name: 'Аня Аналітик', role: 'analyst' }, dirs, binding: { rows: 910, stamp: '2026-12-28 14:20 · 910 ТТ · таблиця', cols: 'Номер ТТ, Підрядник, Населений пункт, Статус ТТ', source: true } });
+  if (b.action === 'an_preview') return Promise.resolve({ ok: true, rows: b.table.length - 1, columns: b.table[0], sample: b.table.slice(1, 6), added: 3, removed: 0, current: 1934 });
+  if (b.action === 'an_bindPreview' || b.action === 'an_bindApply') return Promise.resolve({ ok: true, count: 910, report: { rows: 971, mapped: 910, dups: 20, conflicts: ['ТТ 2672'], empty: [], emptyN: 22, closed: [], closedN: 7, notInDir: ['2994', '2959'], notInDirN: 19, firms: { 'ФОП Поліщук (Полтава)': 120, 'ФОП Коротченко (Вінниця)': 40 } } });
+  return Promise.resolve({ ok: true, rows: 0, added: 0, removed: 0 });
+}
+refresh();
+</script>
+</body>
+</html>
