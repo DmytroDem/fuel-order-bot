@@ -242,11 +242,16 @@ if (kind === 'mine') return o.execId ? '<span class="tag good">👷 ' + esc(o.ex
 if (kind === 'done') return '<span class="tag good">' + nf.format(o.delivered || 0) + ' л</span>';
 return o.eta ? '<span class="tag ok">🚚 ' + esc(o.eta) + '</span>' : '';
 }
+/** Службові номери магазину: натискаються й відкривають набір номера */
+function phoneLinks(o) {
+return (o.phones || []).map(p => '<a href="tel:+' + esc(p) + '">+' + esc(p) + '</a>').join(', ');
+}
 function ordCard(o, kind, extra) {
 return '<div class="card ord"><div class="h"><b>№' + o.id + ' · ' + nf.format(o.liters) + ' л</b><span class="sp"></span>' + tagFor(o, kind) + '</div>' +
 '<div class="m">🏪 ' + esc(o.store) + '</div><div class="m">📍 ' + esc(o.addr) + (o.region ? ' (' + esc(o.region) + ')' : '') + '</div>' +
 '<div class="m">📅 ' + esc(fmtDate(o.date)) + (o.eta && kind === 'mine' ? ' · 🚚 ' + esc(o.eta) : '') + '</div>' +
 (o.hours && kind !== 'done' ? '<div class="m">🕒 ' + esc(o.hours) + '</div>' : '') +
+(o.phones && o.phones.length && kind !== 'done' ? '<div class="m">📞 ' + phoneLinks(o) + '</div>' : '') +
 (o.comment ? '<div class="m">💬 ' + esc(o.comment) + '</div>' : '') + (kind === 'done' && o.deliveredAt ? '<div class="m">📦 ' + esc(o.deliveredAt) + '</div>' : '') +
 (extra || '') + (kind === 'my' ? '' : '<div class="row"><button class="btn ghost" data-open="' + o.id + '">Дані заявки</button></div>') + '</div>';
 }
@@ -494,6 +499,7 @@ let h = '<main>' + (S.msg ? '<div class="toast' + (S.msg.warn ? ' warn' : '') + 
 h += drawActs(r);
 h += '<div class="card"><h2>🏪 ' + esc(o.store) + '</h2><div style="font-size:15px">📍 ' + esc(o.addr) + (o.region ? ' (' + esc(o.region) + ')' : '') + '</div>' +
 (o.hours ? '<div class="m" style="color:var(--hint);font-size:14px;margin-top:4px">🕒 ' + esc(o.hours) + '</div>' : '') +
+(o.phones && o.phones.length ? '<div class="m" style="font-size:15px;margin-top:6px">📞 ' + phoneLinks(o) + '</div>' : '') +
 '<div class="row"><button class="btn ghost" id="map" data-url="' + esc(map) + '">🗺 На карті</button></div></div>';
 h += '<div class="card"><dl class="kv">' +
 (o.comment ? '<dt>Коментар</dt><dd>' + esc(o.comment) + '</dd>' : '') +
@@ -720,8 +726,8 @@ team: [
 { key: 'тел:380677777777', name: 'Іван Мельник', phone: '+380677777777', role: 'worker', status: 'invited', busy: 0, cities: [], link: 'https://t.me/kanistra_partner_bot?start=i380677777777abcdef123456' }
 ],
 mine: [
-{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
-{ id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' },
+{ id: 41, store: 'Аврора №7, м. Полтава', addr: 'вул. Шевченка 10', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 800, eta: '12:00–15:00', hours: 'ПН - НД 7:00 - 18:00', phones: ['380671112233'], status: 'Підтверджено', firm: 'ФОП Коваль', exec: 'Петро Сидоренко', execId: '2101', lat: '49.5883', lon: '34.5514', delivered: null, received: null, comment: 'Заїзд з двору' },
+{ id: 42, store: 'Аврора №43, м. Полтава', addr: 'просп. Миру 7', region: 'Полтавська', city: 'Полтава', date: '2026-12-21', liters: 500, eta: '', hours: 'ПН - НД 8:00 - 21:00', phones: ['380675556677', '380985556677'], status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' },
 ...[[43, 'Аврора №111, м. Кременчук', 'вул. Соборна 4', 'Полтавська', 'Кременчук', 600], [46, 'Аврора №112, м. Кременчук', 'вул. Київська 8', 'Полтавська', 'Кременчук', 450],
 [47, 'Аврора №289, м. Миргород', 'вул. Гоголя 12', 'Полтавська', 'Миргород', 500], [48, 'Аврора №261, м. Лубни', 'вул. Мазепи 3', 'Полтавська', 'Лубни', 400],
 [49, 'Аврора №15, м. Харків', 'вул. Сумська 3', 'Харківська', 'Харків', 700]].map(x => ({ id: x[0], store: x[1], addr: x[2], region: x[3], city: x[4], date: '2026-12-22', liters: x[5], eta: '', hours: 'ПН - НД 8:00 - 20:00', status: 'Підтверджено', firm: 'ФОП Коваль', exec: '', execId: '', lat: '', lon: '', delivered: null, received: null, comment: '' }))
@@ -848,7 +854,7 @@ return Promise.resolve({
 ok: true, user, period: { from, to }, team: DM.team, executors, cityOptions: DM.cityOptions,
 now: {
 new: [
-{ id: 44, store: 'Аврора №289, м. Миргород', addr: 'вул. Гоголя 12', region: 'Полтавська', date: '2026-12-21', liters: 600, urgent: true, comment: 'Заїзд з двору', hours: 'ПН - НД 7:00 - 18:00' },
+{ id: 44, store: 'Аврора №289, м. Миргород', addr: 'вул. Гоголя 12', region: 'Полтавська', date: '2026-12-21', liters: 600, urgent: true, comment: 'Заїзд з двору', hours: 'ПН - НД 7:00 - 18:00', phones: ['380674448899'] },
 { id: 45, store: 'Аврора №261, м. Лубни', addr: 'вул. Мазепи 3', region: 'Полтавська', date: '2026-12-22', liters: 400, urgent: false, comment: '', hours: 'ПН - НД 8:00 - 20:00' }
 ],
 mine: DM.mine.filter(o => o.status === 'Підтверджено')
