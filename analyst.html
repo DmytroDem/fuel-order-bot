@@ -113,8 +113,32 @@ function dirCard(d) {
     '<div class="row"><button class="btn sec" data-clean="' + k + '">Почистити поточні дані</button></div>' +
     '<div id="pv-' + k + '"></div></div>';
 }
+// Шаблони для імпорту (CSV, UTF-8 з BOM, роздільник «;» — відкривається в Excel без «кракозябрів»)
+const TEMPLATES = {
+  stores: { name: 'Шаблон довідник магазинів.csv', rows: [
+    ['store_id', 'status', 'city', 'region', 'address', 'shopWorkTime', 'territorialManager', 'latitude', 'longitude', 'phone'],
+    ['2782', 'Діючий', 'м. Вінниця', 'Вінницька', 'вул. Приклад, 1', 'ПН - НД 7:00 - 22:00', 'Прізвище Ім’я', '49.2331', '28.4682', '380441234567']] },
+  staff: { name: 'Шаблон довідник користувачів ТТ.csv', rows: [
+    ['telegram_id', 'first_name', 'last_name', 'phone_number', 'username'],
+    ['123456789', 'Аврора', '2782', '380501234567', 'username'],
+    ['987654321', 'Аврора', '2020', '380671234567', '']] },
+  binding: { name: 'Шаблон прив’язка ТТ.csv', rows: [
+    ['Номер ТТ', 'Підрядник', 'Населений пункт', 'Статус ТТ'],
+    ['2782', 'ФОП Приклад', 'Вінниця', 'Працює'],
+    ['2020', 'ФОП Приклад', 'Вінниця', 'Працює'],
+    ['1001', 'ФОП Зразок', 'Івано-Франківськ', 'Зачинений']] }
+};
+function downloadTemplate(k) {
+  const t = TEMPLATES[k]; if (!t) return;
+  const csv = '\uFEFF' + t.rows.map(r => r.map(c => /[;"\n]/.test(c) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(';')).join('\r\n') + '\r\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = t.name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
 function uploader(k) {
   return '<div class="drop" data-drop="' + k + '">Перетягніть CSV сюди або <label>оберіть файл<input type="file" accept=".csv,.tsv,.txt" data-file="' + k + '" hidden></label></div>' +
+    '<div class="row"><button class="btn sec" data-tpl="' + k + '">⬇ Завантажити шаблон</button></div>' +
     '<details><summary>або вставити таблицю текстом</summary><textarea data-paste="' + k + '" placeholder="Скопіюйте таблицю з Metabase разом із заголовками"></textarea>' +
     '<div class="row"><button class="btn sec" data-parse="' + k + '">Перевірити вставлене</button></div></details>';
 }
@@ -133,6 +157,7 @@ function bind() {
     d.ondragover = e => { e.preventDefault(); d.classList.add('over'); }; d.ondragleave = () => d.classList.remove('over');
     d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); if (e.dataTransfer.files[0]) readFile(d.dataset.drop, e.dataTransfer.files[0]); };
   });
+  document.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => downloadTemplate(b.dataset.tpl));
   document.querySelectorAll('[data-parse]').forEach(b => b.onclick = () => { const k = b.dataset.parse; NAMES[k] = 'вставлений текст'; preview(k, parseTable($('[data-paste="' + k + '"]').value)); });
   document.querySelectorAll('[data-clean]').forEach(b => b.onclick = async () => {
     const k = b.dataset.clean;
@@ -177,12 +202,12 @@ async function previewDir(kind, table) {
   let h = '<div class="m">Файл: ' + esc(NAMES[kind]) + ' · рядків: ' + p.rows + ' · колонок: ' + (p.columns || []).length + '</div>';
   if (!p.ok) h += '<div class="msg err">' + esc(p.error) + '</div><div class="m">Колонки у файлі: ' + esc((p.columns || []).join(', ')) + '</div>';
   else {
-    h += '<div class="row"><span class="pill ok">+' + p.added + ' нових</span><span class="pill ' + (p.removed ? 'wait' : 'ok') + '">−' + p.removed + ' зникло</span><span class="m">було ' + p.current + '</span>' +
+    h += '<div class="row"><span class="pill ok">+' + p.added + ' нових</span><span class="pill ' + (p.updated ? 'wait' : 'ok') + '">оновлено: ' + (p.updated || 0) + '</span><span class="pill ok">без змін: ' + (p.same || 0) + '</span><span class="m">було ' + p.current + ' · не чіпаємо (немає у файлі): ' + (p.kept || 0) + '</span>' +
       (p.dupKeys ? '<span class="pill wait">дублів: ' + p.dupKeys + '</span>' : '') + (p.emptyKeys ? '<span class="pill wait">без ID: ' + p.emptyKeys + '</span>' : '') + '</div>';
     if (p.cleanText) h += '<div class="m">Після чистки: ' + esc(p.cleanText) + '</div>';
     h += '<div class="scroll"><table><tr>' + p.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>' + (p.sample || []).map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</table></div>';
-    if (p.shrink) h += '<label class="m" style="display:block;margin-top:8px"><input type="checkbox" id="cf-' + kind + '"> Так, у файлі значно менше записів — замінити</label>';
-    h += '<div class="row"><button class="btn" id="ap-' + kind + '">Замінити довідник (' + p.rows + ' рядків)</button><button class="btn sec" id="cn-' + kind + '">Скасувати</button></div>';
+    h += '<div class="m">Імпорт лише оновлює: записи, яких немає у файлі, лишаються; порожні клітинки наявні значення не стирають.</div>';
+    h += '<div class="row"><button class="btn" id="ap-' + kind + '">Оновити довідник (рядків у файлі: ' + p.rows + ')</button><button class="btn sec" id="cn-' + kind + '">Скасувати</button></div>';
   }
   box.innerHTML = h + '<div class="msg" id="m-' + kind + '"></div>';
   const ap = $('#ap-' + kind);
@@ -190,7 +215,7 @@ async function previewDir(kind, table) {
     ap.onclick = async () => {
       ap.disabled = true;
       const r = await call({ action: 'an_apply', kind, table: TABLES[kind], confirmShrink: !!($('#cf-' + kind) && $('#cf-' + kind).checked) });
-      if (r && r.ok) { TABLES[kind] = null; await refresh(); $('#pv-' + kind).innerHTML = '<div class="msg ok">Готово ✅ завантажено ' + r.rows + ' (нових ' + r.added + ', зникло ' + r.removed + ')</div>' + (r.cleanText ? '<div class="m">' + esc(r.cleanText) + '</div>' : ''); }
+      if (r && r.ok) { TABLES[kind] = null; await refresh(); $('#pv-' + kind).innerHTML = '<div class="msg ok">Готово ✅ нових ' + r.added + ', оновлено ' + (r.updated || 0) + ', без змін ' + (r.same || 0) + ' (у довіднику тепер ' + r.rows + ')</div>' + (r.cleanText ? '<div class="m">' + esc(r.cleanText) + '</div>' : ''); }
       else { $('#m-' + kind).className = 'msg err'; $('#m-' + kind).textContent = (r && (r.error || r.message)) || 'Помилка'; ap.disabled = false; }
     };
     $('#cn-' + kind).onclick = () => { TABLES[kind] = null; box.innerHTML = ''; };
@@ -203,6 +228,9 @@ function bindReport(r) {
   let h = '<div class="row"><span class="pill ok">ТТ з підрядником: ' + r.count + '</span><span class="pill ' + (x.notInDirN ? 'wait' : 'ok') + '">немає в довіднику: ' + x.notInDirN + '</span>' +
     '<span class="pill ' + (x.emptyN ? 'wait' : 'ok') + '">без підрядника: ' + x.emptyN + '</span><span class="pill ' + (x.closedN ? 'wait' : 'ok') + '">закриті: ' + x.closedN + '</span>' +
     (x.dups ? '<span class="pill wait">дублі ТТ: ' + x.dups + '</span>' : '') + (x.conflicts.length ? '<span class="pill bad">конфлікти: ' + x.conflicts.length + '</span>' : '') + '</div>';
+  h += '<div class="row"><span class="pill ok">нових ТТ: ' + (x.added || 0) + '</span><span class="pill ' + (x.rebound ? 'wait' : 'ok') + '">перепривʼязано: ' + (x.rebound || 0) + '</span><span class="pill ok">без змін: ' + (x.same || 0) + '</span></div>' +
+    '<div class="m">ТТ, яких немає в файлі, не змінюються.</div>';
+  if ((x.reboundList || []).length) h += '<div class="m">Перепривʼязуються: ' + esc(x.reboundList.slice(0, 10).join('; ')) + (x.reboundList.length > 10 ? ' …' : '') + '</div>';
   const firms = Object.keys(x.firms || {});
   if (firms.length) h += '<div class="scroll"><table><tr><th>Підрядник</th><th>ТТ</th></tr>' + firms.map(f => '<tr><td>' + esc(f) + '</td><td>' + esc(x.firms[f]) + '</td></tr>').join('') + '</table></div>';
   if (x.notInDirN) h += '<div class="m">Немає в довіднику магазинів (перші): ' + esc(x.notInDir.join(', ')) + '</div>';
@@ -215,13 +243,13 @@ async function previewBinding(table) {
   const p = await call(table ? { action: 'an_bindPreview', table } : { action: 'an_bindPreview', fromSource: true });
   if (!p || p.error || !p.ok) { box.innerHTML = '<div class="msg err">' + esc((p && (p.error || p.message)) || 'Помилка') + '</div>'; return; }
   box.innerHTML = '<div class="m">' + (table ? 'Файл: ' + esc(NAMES.binding) + ' · рядків: ' + p.report.rows : 'Джерело: таблиця «Заявки на доставку бензину»') + '</div>' + bindReport(p) +
-    '<div class="row"><button class="btn" id="ap-binding">Записати прив’язку (' + p.count + ' ТТ)</button><button class="btn sec" id="cn-binding">Скасувати</button></div><div class="msg" id="m-binding"></div>';
+    '<div class="row"><button class="btn" id="ap-binding">Оновити прив’язку (' + p.count + ' ТТ у файлі)</button><button class="btn sec" id="cn-binding">Скасувати</button></div><div class="msg" id="m-binding"></div>';
   $('#cn-binding').onclick = () => { TABLES.binding = null; box.innerHTML = ''; };
   const ap = $('#ap-binding');
   ap.onclick = async () => {
     ap.disabled = true;
     const r = await call(table ? { action: 'an_bindApply', table } : { action: 'an_bindApply', fromSource: true });
-    if (r && r.ok) { await refresh(); $('#pv-binding').innerHTML = '<div class="msg ok">Готово ✅ прив’язано ' + r.count + ' ТТ</div>'; }
+    if (r && r.ok) { await refresh(); $('#pv-binding').innerHTML = '<div class="msg ok">Готово ✅ додано ' + (r.report.added || 0) + ', перепривʼязано ' + (r.report.rebound || 0) + ', без змін ' + (r.report.same || 0) + '</div>'; }
     else { $('#m-binding').className = 'msg err'; $('#m-binding').textContent = (r && (r.error || r.message)) || 'Помилка'; ap.disabled = false; }
   };
 }
@@ -232,8 +260,8 @@ function demoApi(b) {
     { kind: 'stores', title: 'Довідник магазинів', rows: 1934, stamp: '2026-12-28 10:15 · 1934 рядків', cols: 'store_id, status, city, region, address, shopWorkTime, territorialManager, latitude, longitude' },
     { kind: 'staff', title: 'Довідник користувачів ТТ', rows: 1790, stamp: '', cols: 'telegram_id, first_name, last_name, phone_number, username' }];
   if (b.action === 'an_state') return Promise.resolve({ ok: true, me: { name: 'Аня Аналітик', role: 'analyst' }, dirs, binding: { rows: 910, stamp: '2026-12-28 14:20 · 910 ТТ · таблиця', cols: 'Номер ТТ, Підрядник, Населений пункт, Статус ТТ', source: true } });
-  if (b.action === 'an_preview') return Promise.resolve({ ok: true, rows: b.table.length - 1, columns: b.table[0], sample: b.table.slice(1, 6), added: 3, removed: 0, current: 1934 });
-  if (b.action === 'an_bindPreview' || b.action === 'an_bindApply') return Promise.resolve({ ok: true, count: 910, report: { rows: 971, mapped: 910, dups: 20, conflicts: ['ТТ 2672'], empty: [], emptyN: 22, closed: [], closedN: 7, notInDir: ['2994', '2959'], notInDirN: 19, firms: { 'ФОП Поліщук (Полтава)': 120, 'ФОП Коротченко (Вінниця)': 40 } } });
+  if (b.action === 'an_preview') return Promise.resolve({ ok: true, rows: b.table.length - 1, columns: b.table[0], sample: b.table.slice(1, 6), added: 3, updated: 12, same: 1919, kept: 0, removed: 0, current: 1934 });
+  if (b.action === 'an_bindPreview' || b.action === 'an_bindApply') return Promise.resolve({ ok: true, count: 910, report: { rows: 971, mapped: 910, added: 12, rebound: 3, same: 895, reboundList: ['2672: «ФОП Поліщук_Полтава» → «ФОП Коротченко_Вінниця»'], dups: 20, conflicts: ['ТТ 2672'], empty: [], emptyN: 22, closed: [], closedN: 7, notInDir: ['2994', '2959'], notInDirN: 19, firms: { 'ФОП Поліщук (Полтава)': 120, 'ФОП Коротченко (Вінниця)': 40 } } });
   return Promise.resolve({ ok: true, rows: 0, added: 0, removed: 0 });
 }
 refresh();
